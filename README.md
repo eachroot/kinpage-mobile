@@ -6,6 +6,8 @@ KinPage Mobile 是 [EachRoot（森邻）](https://github.com/eachroot) 的 Andro
 - 通过 HTTPS 订阅 RSS、Atom、JSON Feed 或 Planet 站点。正文缓存在本机，已读状态和收藏在刷新后仍保留。订阅里的图片和外部媒体可从原文查看。
 - 通过 [KinLink](https://github.com/eachroot/kinlink) 连接 [KinPage 桌面端](https://github.com/eachroot/kinpage) 后，选择站点并发布。桌面支持共享任务时，可在手机的「写作台 → 发布任务」查看两端发起的发布、进度和文章链接。
 
+桌面版和移动版共用 [KinPage 官网](https://kinpage.eachroot.org/)。`kinpage.eachroot.com` 仅作预留。设备协同仍使用配对二维码提供的中继地址，规划中的 `kinlink.eachroot.com` 尚未启用，请保留已有配对。
+
 ## 构建和运行
 
 使用 JDK 17 和 Android SDK Platform 37.0。在 Android Studio 中打开 `native-android/` 即可构建。使用命令行时，先将 `JAVA_HOME` 和 `ANDROID_HOME` 指向本机安装目录，再从仓库根目录运行以下 PowerShell 命令。
