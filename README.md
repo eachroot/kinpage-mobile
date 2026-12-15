@@ -1,10 +1,10 @@
-# 邻页 Android
+# KinPage Mobile（邻页移动端）
 
-邻页 Android 使用 Kotlin 和 Jetpack Compose，提供离线写作、订阅阅读和桌面协同发布。应用随系统切换浅色与深色外观，支持简体中文和英文。
+KinPage Mobile 是 [EachRoot（森邻）](https://github.com/eachroot) 的 Android 客户端。它使用 Kotlin 和 Jetpack Compose，提供离线写作、订阅阅读和桌面协同发布。应用随系统切换浅色与深色外观，支持简体中文和英文。
 
 - 在写作台创建 Markdown 草稿，随输入保存，可从相册选择一张配图并随稿发布。
 - 通过 HTTPS 订阅 RSS、Atom、JSON Feed 或 Planet 站点。正文缓存在本机，已读状态和收藏在刷新后仍保留。订阅里的图片和外部媒体可从原文查看。
-- 连接桌面版邻页后，选择站点并发布。桌面支持共享任务时，可在手机的「写作台 → 发布任务」查看两端发起的发布、进度和文章链接。
+- 通过 [KinLink](https://github.com/eachroot/kinlink) 连接 [KinPage 桌面端](https://github.com/eachroot/kinpage) 后，选择站点并发布。桌面支持共享任务时，可在手机的「写作台 → 发布任务」查看两端发起的发布、进度和文章链接。
 
 ## 构建和运行
 
