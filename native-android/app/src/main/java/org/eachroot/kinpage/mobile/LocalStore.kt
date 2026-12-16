@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import android.content.ContentValues
 import android.content.Context
@@ -6,7 +6,6 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
-import java.io.File
 import java.util.UUID
 
 internal data class Draft(
@@ -64,12 +63,8 @@ internal data class SavedEntry(
 
 internal enum class ReadingFilter { All, Unread, Starred }
 
-// The release variant opens the existing Expo SQLite file in place. The debug package has its own sandbox.
-internal class LocalStore(context: Context) : SQLiteOpenHelper(
-    context, File(context.filesDir, "SQLite/kinpage.db").absolutePath, null, 4,
-) {
+internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage.db", null, 1) {
     init {
-        File(context.filesDir, "SQLite").mkdirs()
         setWriteAheadLoggingEnabled(true)
     }
 
@@ -79,7 +74,8 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(
         db.execSQL("""
             CREATE TABLE drafts (
                 id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '',
-                updatedAt INTEGER NOT NULL, desktopOrigin TEXT, siteId TEXT, siteName TEXT, cid TEXT, publishedAt INTEGER
+                updatedAt INTEGER NOT NULL, desktopOrigin TEXT, siteId TEXT, siteName TEXT, cid TEXT, publishedAt INTEGER,
+                imageBase64 TEXT
             )
         """.trimIndent())
         db.execSQL("""
@@ -97,27 +93,24 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(
         """.trimIndent())
         db.execSQL("CREATE INDEX entries_by_date ON entries(sortAt DESC)")
         db.execSQL("CREATE INDEX entries_by_source_date ON entries(subscriptionId, sortAt DESC)")
-        onUpgrade(db, 1, 4)
-    }
-
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) db.execSQL("""
+        db.execSQL("""
             CREATE TABLE publish_intents (
                 draftId TEXT PRIMARY KEY NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
                 desktopId TEXT NOT NULL, operationId TEXT UNIQUE NOT NULL, snapshot TEXT, blockedCode TEXT
             )
         """.trimIndent())
-        if (oldVersion < 3) db.execSQL("ALTER TABLE drafts ADD COLUMN imageBase64 TEXT")
-        if (oldVersion < 4) {
-            db.execSQL("CREATE TABLE cached_workspaces (identity TEXT PRIMARY KEY NOT NULL, snapshot TEXT NOT NULL)")
-            db.execSQL("""
-                CREATE TABLE cached_tasks (
-                    identity TEXT NOT NULL, desktopId TEXT NOT NULL, taskId TEXT NOT NULL,
-                    updatedAt INTEGER NOT NULL, version INTEGER NOT NULL, finished INTEGER NOT NULL, snapshot TEXT NOT NULL,
-                    PRIMARY KEY (identity, desktopId, taskId)
-                )
-            """.trimIndent())
-        }
+        db.execSQL("CREATE TABLE cached_workspaces (identity TEXT PRIMARY KEY NOT NULL, snapshot TEXT NOT NULL)")
+        db.execSQL("""
+            CREATE TABLE cached_tasks (
+                identity TEXT NOT NULL, desktopId TEXT NOT NULL, taskId TEXT NOT NULL,
+                updatedAt INTEGER NOT NULL, version INTEGER NOT NULL, finished INTEGER NOT NULL, snapshot TEXT NOT NULL,
+                PRIMARY KEY (identity, desktopId, taskId)
+            )
+        """.trimIndent())
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        error("Missing database migration from $oldVersion to $newVersion")
     }
 
     fun drafts(): List<Draft> = readableDatabase.queryRows("""
@@ -146,14 +139,14 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(
         val updated = writableDatabase.update("drafts", values(
             "title" to title, "content" to content, "updatedAt" to System.currentTimeMillis(),
         ), "id = ? AND siteId IS NULL", arrayOf(id))
-        if (updated != 1) throw KinpageError(Issue.Conflict)
+        if (updated != 1) throw KinPageError(Issue.Conflict)
     }
 
     fun attachPhoto(id: String, photo: String?) {
         val updated = writableDatabase.update("drafts", values(
             "imageBase64" to photo, "updatedAt" to System.currentTimeMillis(),
         ), "id = ? AND siteId IS NULL", arrayOf(id))
-        if (updated != 1) throw KinpageError(Issue.Conflict)
+        if (updated != 1) throw KinPageError(Issue.Conflict)
     }
 
     fun deleteDraft(id: String) {
@@ -162,22 +155,22 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(
                 SELECT 1 FROM publish_intents WHERE draftId = drafts.id AND snapshot IS NULL AND blockedCode IS NULL
             )
         """.trimIndent(), arrayOf(id))
-        if (updated != 1) throw KinpageError(Issue.Conflict)
+        if (updated != 1) throw KinPageError(Issue.Conflict)
     }
 
     fun confirm(draftId: String, desktop: DesktopConnection, workspace: Workspace, site: Site) {
         val db = writableDatabase
         db.atomically {
-            val draft = draft(draftId) ?: throw KinpageError(Issue.Publication)
+            val draft = draft(draftId) ?: throw KinPageError(Issue.Publication)
             val current = workspace(desktop.identity)
-            if (current?.desktopId != workspace.desktopId) throw KinpageError(Issue.WrongDesktop)
-            val target = current.sites.find { it.id == site.id && it.canPublish } ?: throw KinpageError(Issue.Site)
+            if (current?.desktopId != workspace.desktopId) throw KinPageError(Issue.WrongDesktop)
+            val target = current.sites.find { it.id == site.id && it.canPublish } ?: throw KinPageError(Issue.Site)
             if (draft.locked || draft.title.isBlank() || draft.content.isBlank() || draft.title.trim().toByteArray().size > 1024) {
-                throw KinpageError(Issue.Publication)
+                throw KinPageError(Issue.Publication)
             }
-            if (draft.photo != null && !current.supportsImages) throw KinpageError(Issue.Unsupported)
+            if (draft.photo != null && !current.supportsImages) throw KinPageError(Issue.Unsupported)
             if (publicationBody(draftId, site.id, draft.title, draft.content, draft.photo).toByteArray().size > requestLimit) {
-                throw KinpageError(Issue.Publication)
+                throw KinPageError(Issue.Publication)
             }
             check(db.update("drafts", values(
                 "desktopOrigin" to desktop.identity, "siteId" to target.id, "siteName" to target.name,
@@ -200,12 +193,12 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(
     fun rememberPublication(local: Publication, task: PublishTask) {
         if (task.desktopId != local.desktopId || task.siteId != uuid(local.siteId) ||
             task.articleId != uuid(local.draftId) || task.source != "mobile"
-        ) throw KinpageError(Issue.Response)
+        ) throw KinPageError(Issue.Response)
         val db = writableDatabase
         db.atomically {
             val current = publication(local.draftId) ?: return@atomically
             if (current.operationId != local.operationId) return@atomically
-            if (current.task != null && current.task.id != task.id) throw KinpageError(Issue.Response)
+            if (current.task != null && current.task.id != task.id) throw KinPageError(Issue.Response)
             if (current.task?.let { it.status.finished || it.version >= task.version } == true) return@atomically
             db.update("publish_intents", values("snapshot" to task.snapshot, "blockedCode" to null),
                 "operationId = ?", arrayOf(local.operationId))
@@ -356,7 +349,7 @@ private fun Cursor.draft() = Draft(
 )
 
 private fun Cursor.publication(): Publication {
-    val desktop = uuid(str("desktopId")) ?: throw KinpageError(Issue.Storage)
+    val desktop = uuid(str("desktopId")) ?: throw KinPageError(Issue.Storage)
     val blocked = when (val code = nullable("blockedCode")) {
         "article_conflict" -> Issue.Conflict
         "invalid_publication" -> Issue.Publication

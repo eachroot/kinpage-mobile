@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,7 +19,7 @@ internal data class DownloadedFeed(val title: String, val url: String, val entri
 
 internal class FeedReader(private val transport: HttpsTransport = AndroidHttps) {
     fun load(raw: String, discover: Boolean = true): DownloadedFeed {
-        val uri = httpsUri(raw.trim()) ?: throw KinpageError(Issue.Feed)
+        val uri = httpsUri(raw.trim()) ?: throw KinPageError(Issue.Feed)
         val first = download(uri.toASCIIString().substringBefore('#'))
         parseFeed(first.second, first.first)?.let { return it }
         if (discover && htmlDocument.containsMatchIn(first.second.take(2048))) {
@@ -39,12 +39,12 @@ internal class FeedReader(private val transport: HttpsTransport = AndroidHttps) 
                 try {
                     val next = download(url)
                     parseFeed(next.second, next.first)?.let { return it }
-                } catch (_: KinpageError) {
+                } catch (_: KinPageError) {
                     // A page can advertise multiple independent sources.
                 }
             }
         }
-        throw KinpageError(Issue.Feed)
+        throw KinPageError(Issue.Feed)
     }
 
     private fun download(first: String): Pair<String, String> {
@@ -54,10 +54,10 @@ internal class FeedReader(private val transport: HttpsTransport = AndroidHttps) 
                 "Accept" to "application/rss+xml, application/atom+xml, application/feed+json, application/json, text/html, */*",
             ), null, 4 * 1024 * 1024)
             if (response.code in 200..299) return url to response.text
-            if (response.code !in redirects) throw KinpageError(Issue.Feed)
-            url = relativeHttps(response.location.orEmpty(), url)?.substringBefore('#') ?: throw KinpageError(Issue.Feed)
+            if (response.code !in redirects) throw KinPageError(Issue.Feed)
+            url = relativeHttps(response.location.orEmpty(), url)?.substringBefore('#') ?: throw KinPageError(Issue.Feed)
         }
-        throw KinpageError(Issue.Feed)
+        throw KinPageError(Issue.Feed)
     }
 
     private companion object {

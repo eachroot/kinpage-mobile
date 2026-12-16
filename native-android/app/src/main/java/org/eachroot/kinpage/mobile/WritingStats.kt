@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import java.time.DayOfWeek
 import java.time.Instant

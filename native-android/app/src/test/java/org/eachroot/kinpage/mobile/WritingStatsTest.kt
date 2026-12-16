@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import android.graphics.BitmapFactory
 import android.text.format.DateUtils
@@ -825,8 +825,8 @@ private fun StatColumn(value: String, label: String, accent: Color, modifier: Mo
 }
 
 private fun formatCompactNumber(value: Int): String = when {
-    value >= 10_000 -> String.format("%.1fw", value / 10_000f)
-    value >= 1_000 -> String.format("%.1fk", value / 1_000f)
+    value >= 10_000 -> String.format(java.util.Locale.ROOT, "%.1fw", value / 10_000f)
+    value >= 1_000 -> String.format(java.util.Locale.ROOT, "%.1fk", value / 1_000f)
     else -> value.toString()
 }
 
@@ -1044,7 +1044,7 @@ internal fun DesktopConnectionRow(model: WorkspaceModel, open: () -> Unit) {
                 )
             } else {
                 Text(
-                    wording("连接桌面版邻页", "Connect Kinpage Desktop"),
+                    wording("连接桌面版邻页", "Connect to KinPage"),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.primary,
@@ -1458,7 +1458,7 @@ internal fun ColumnScope.TargetScreen(
             EmptyPanel(
                 title = wording("没有可选的发布站点", "No publishing sites available"),
                 body = if (space == null) wording("桌面在线后会同步可用站点。", "Sites will appear when the desktop is online.")
-                else wording("请在桌面版邻页为站点配置发布。", "Configure publishing for a site in Kinpage on the desktop."),
+                else wording("请在桌面版邻页为站点配置发布。", "Configure publishing for a site in KinPage on the desktop."),
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

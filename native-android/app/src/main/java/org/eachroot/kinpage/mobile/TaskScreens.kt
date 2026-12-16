@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

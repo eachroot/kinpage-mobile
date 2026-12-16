@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.background

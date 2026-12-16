@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import android.app.Application
 import android.content.Context
@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
-internal class KinpageApp : Application() {
+internal class KinPageApp : Application() {
     val store by lazy { LocalStore(this) }
     val vault by lazy { DeviceVault(this) }
     val desktop = DesktopClient()
@@ -40,17 +40,17 @@ internal class KinpageApp : Application() {
                 (!updateAccepted && local.task != null)
             ) return@withContext
             val connection = vault.devices().list.find { it.identity == local.identity }
-                ?: throw KinpageError(Issue.Authentication)
+                ?: throw KinPageError(Issue.Authentication)
             if (connection is DesktopConnection.Relay && connection.desktopId != local.desktopId) {
-                throw KinpageError(Issue.WrongDesktop)
+                throw KinPageError(Issue.WrongDesktop)
             }
             val cached = store.workspace(connection.identity)
-            if (cached != null && cached.desktopId != local.desktopId) throw KinpageError(Issue.WrongDesktop)
+            if (cached != null && cached.desktopId != local.desktopId) throw KinPageError(Issue.WrongDesktop)
             try {
                 val task = if (local.task == null) desktop.submit(connection, local)
                     else desktop.task(connection, local.desktopId, local.task.id)
                 store.rememberPublication(local, task)
-            } catch (error: KinpageError) {
+            } catch (error: KinPageError) {
                 if (local.task == null && error.issue in terminalAdmissionIssues) {
                     store.blockPublication(local.operationId, error.issue)
                 }
@@ -68,9 +68,9 @@ class DeliveryWorker(context: Context, parameters: WorkerParameters) : Coroutine
     override suspend fun doWork(): Result {
         val id = inputData.getString("draft") ?: return Result.failure()
         return try {
-            (applicationContext as KinpageApp).deliver(id, updateAccepted = false)
+            (applicationContext as KinPageApp).deliver(id, updateAccepted = false)
             Result.success()
-        } catch (error: KinpageError) {
+        } catch (error: KinPageError) {
             when (error.issue) {
                 Issue.Offline, Issue.Timeout, Issue.Response -> Result.retry()
                 else -> Result.failure()

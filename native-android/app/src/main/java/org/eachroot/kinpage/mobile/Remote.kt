@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import org.json.JSONArray
 import org.json.JSONException
@@ -26,7 +26,7 @@ internal enum class Issue {
     WrongDesktop, UnknownTask, Conflict, Site, Publication, Response, Photo, Storage, Feed
 }
 
-internal class KinpageError(val issue: Issue) : Exception(issue.name)
+internal class KinPageError(val issue: Issue) : Exception(issue.name)
 
 internal fun httpsUri(raw: String): URI? {
     if (raw.length > 4096 || unsupportedCharacters.containsMatchIn(raw)) return null
@@ -52,10 +52,16 @@ internal data class PairingOffer(val origin: String, val host: String, val code:
 
 internal fun pairingOffer(raw: String): PairingOffer {
     val value = raw.trim()
-    val prefix = "kinpage://pair?"
-    if (!value.startsWith(prefix) || value.length > 1024 || '#' in value ||
+    // Released Windows clients generate the original scheme. Accept it in
+    // scanned/pasted offers only. Android registers the new scheme exclusively.
+    val prefix = when {
+        value.startsWith("kinlink://pair?") -> "kinlink://pair?"
+        value.startsWith("kinpage://pair?") -> "kinpage://pair?"
+        else -> throw KinPageError(Issue.PairLink)
+    }
+    if (value.length > 1024 || '#' in value ||
         unsupportedCharacters.containsMatchIn(value)
-    ) throw KinpageError(Issue.PairLink)
+    ) throw KinPageError(Issue.PairLink)
     val parts = value.removePrefix(prefix).split('&')
     val fields = try {
         parts.associate { part ->
@@ -63,15 +69,15 @@ internal fun pairingOffer(raw: String): PairingOffer {
             key to URLDecoder.decode(part.substringAfter('=', ""), Charsets.UTF_8.name())
         }
     } catch (_: IllegalArgumentException) {
-        throw KinpageError(Issue.PairLink)
+        throw KinPageError(Issue.PairLink)
     }
     if (parts.size != 4 || fields.keys != setOf("v", "relay", "host", "code") || fields["v"] != "1") {
-        throw KinpageError(Issue.PairLink)
+        throw KinPageError(Issue.PairLink)
     }
     return PairingOffer(
-        fields["relay"]?.takeIf { it == it.trim() }?.let(::httpsOrigin) ?: throw KinpageError(Issue.PairLink),
-        fields["host"]?.takeIf(hexKey::matches) ?: throw KinpageError(Issue.PairLink),
-        fields["code"]?.takeIf(hexKey::matches) ?: throw KinpageError(Issue.PairLink),
+        fields["relay"]?.takeIf { it == it.trim() }?.let(::httpsOrigin) ?: throw KinPageError(Issue.PairLink),
+        fields["host"]?.takeIf(hexKey::matches) ?: throw KinPageError(Issue.PairLink),
+        fields["code"]?.takeIf(hexKey::matches) ?: throw KinPageError(Issue.PairLink),
     )
 }
 
@@ -80,7 +86,7 @@ internal fun deviceToken(): String = ByteArray(32).also(SecureRandom()::nextByte
 
 internal fun validDeviceName(raw: String): String = raw.trim().takeIf {
     it.isNotEmpty() && it.toByteArray().size <= 160 && it.none { character -> character.isISOControl() }
-} ?: throw KinpageError(Issue.Name)
+} ?: throw KinPageError(Issue.Name)
 
 internal sealed interface DesktopConnection {
     val identity: String
@@ -112,11 +118,11 @@ internal sealed interface DesktopConnection {
 }
 
 internal fun directConnection(rawOrigin: String, rawName: String, password: String): DesktopConnection.Direct {
-    val origin = httpsOrigin(rawOrigin) ?: throw KinpageError(Issue.Address)
+    val origin = httpsOrigin(rawOrigin) ?: throw KinPageError(Issue.Address)
     val username = rawName.trim()
     if (username.isEmpty() || password.isEmpty() || ':' in username ||
         username.any(Char::isISOControl) || password.any(Char::isISOControl)
-    ) throw KinpageError(Issue.Authentication)
+    ) throw KinPageError(Issue.Authentication)
     return DesktopConnection.Direct(origin, username, password)
 }
 
@@ -124,10 +130,10 @@ internal fun relayConnection(
     origin: String, host: String, desktopId: String?, name: String, token: String,
 ): DesktopConnection.Relay {
     if (httpsOrigin(origin) != origin || !hexKey.matches(host) || !hexKey.matches(token)) {
-        throw KinpageError(Issue.Response)
+        throw KinPageError(Issue.Response)
     }
     return DesktopConnection.Relay(
-        origin, host, uuid(desktopId) ?: throw KinpageError(Issue.Response), validDeviceName(name), token,
+        origin, host, uuid(desktopId) ?: throw KinPageError(Issue.Response), validDeviceName(name), token,
     )
 }
 
@@ -167,7 +173,7 @@ internal data class PublishTask(
 internal fun jsonObject(raw: String): JSONObject = try {
     JSONObject(raw)
 } catch (_: JSONException) {
-    throw KinpageError(Issue.Response)
+    throw KinPageError(Issue.Response)
 }
 
 internal fun JSONObject.string(key: String): String? = opt(key) as? String
@@ -178,46 +184,47 @@ internal fun JSONObject.wholeNumber(key: String): Long? {
 }
 
 internal fun JSONArray.objects(): List<JSONObject> = (0 until length()).map {
-    optJSONObject(it) ?: throw KinpageError(Issue.Response)
+    optJSONObject(it) ?: throw KinPageError(Issue.Response)
 }
 
 internal fun parseWorkspace(json: JSONObject): Workspace {
-    val desktopId = uuid(json.string("desktopId")) ?: throw KinpageError(Issue.Unsupported)
-    if (json.wholeNumber("publishTasksVersion") != 1L) throw KinpageError(Issue.Unsupported)
-    val sites = json.optJSONArray("sites")?.objects() ?: throw KinpageError(Issue.Unsupported)
+    val desktopId = uuid(json.string("desktopId")) ?: throw KinPageError(Issue.Unsupported)
+    if (json.wholeNumber("publishTasksVersion") != 1L) throw KinPageError(Issue.Unsupported)
+    val sites = json.optJSONArray("sites")?.objects() ?: throw KinPageError(Issue.Unsupported)
     return Workspace(desktopId, sites.map {
         Site(
-            uuid(it.string("id")) ?: throw KinpageError(Issue.Response),
-            it.string("name") ?: throw KinpageError(Issue.Response),
-            it.opt("canPublish") as? Boolean ?: throw KinpageError(Issue.Response),
+            uuid(it.string("id")) ?: throw KinPageError(Issue.Response),
+            it.string("name") ?: throw KinPageError(Issue.Response),
+            it.opt("canPublish") as? Boolean ?: throw KinPageError(Issue.Response),
         )
     }, json.wholeNumber("publishImagesVersion") == 1L)
 }
 
 internal fun parseTask(json: JSONObject, expectedDesktop: String): PublishTask {
-    val desktop = uuid(json.string("desktopId")) ?: throw KinpageError(Issue.Response)
-    if (desktop != expectedDesktop) throw KinpageError(Issue.WrongDesktop)
+    val desktop = uuid(json.string("desktopId")) ?: throw KinPageError(Issue.Response)
+    if (desktop != expectedDesktop) throw KinPageError(Issue.WrongDesktop)
     val source = json.string("source")?.takeIf { it == "desktop" || it == "mobile" }
-        ?: throw KinpageError(Issue.Response)
-    val status = TaskStatus.entries.find { it.name == json.string("status") } ?: throw KinpageError(Issue.Response)
+        ?: throw KinPageError(Issue.Response)
+    val status = TaskStatus.entries.find { it.name == json.string("status") } ?: throw KinPageError(Issue.Response)
     val articleId = uuid(json.string("articleId"))
-    if ((json.has("articleId") || source == "mobile") && articleId == null) throw KinpageError(Issue.Response)
+    if ((json.has("articleId") || source == "mobile") && articleId == null) throw KinPageError(Issue.Response)
     val result = json.optJSONObject("result")
     val cid = result?.string("cid")?.takeIf(cidPattern::matches)
     val hosted = result?.optJSONObject("hosted")
     val failure = json.optJSONObject("failure")
     if (status == TaskStatus.failed && (failure?.string("code") == null || failure.string("message") == null)) {
-        throw KinpageError(Issue.Response)
+        throw KinPageError(Issue.Response)
     }
     return PublishTask(
-        uuid(json.string("taskId")) ?: throw KinpageError(Issue.Response), desktop,
-        uuid(json.string("siteId")) ?: throw KinpageError(Issue.Response),
-        json.string("siteName") ?: throw KinpageError(Issue.Response), articleId,
-        json.string("title") ?: throw KinpageError(Issue.Response), source, status,
-        json.wholeNumber("version")?.takeIf { it > 0 } ?: throw KinpageError(Issue.Response),
-        json.wholeNumber("updatedAt") ?: throw KinpageError(Issue.Response),
+        uuid(json.string("taskId")) ?: throw KinPageError(Issue.Response), desktop,
+        uuid(json.string("siteId")) ?: throw KinPageError(Issue.Response),
+        json.string("siteName") ?: throw KinPageError(Issue.Response), articleId,
+        json.string("title") ?: throw KinPageError(Issue.Response), source, status,
+        json.wholeNumber("version")?.takeIf { it > 0 } ?: throw KinPageError(Issue.Response),
+        json.wholeNumber("updatedAt") ?: throw KinPageError(Issue.Response),
         result?.string("articleUrl")?.let(::httpsUri)?.toASCIIString(), cid,
-        cid != null && hosted?.string("cid") == cid && hosted?.wholeNumber("verifiedAt") != null,
+        status == TaskStatus.completed && cid != null && hosted?.string("cid") == cid &&
+            (hosted.wholeNumber("verifiedAt") ?: 0L) > 0L,
         failure?.string("message"), json.toString(),
     )
 }
@@ -230,7 +237,7 @@ internal fun interface HttpsTransport {
 
 internal object AndroidHttps : HttpsTransport {
     override fun send(url: String, headers: Map<String, String>, body: String?, maxBytes: Int): HttpReply {
-        val target = httpsUri(url) ?: throw KinpageError(Issue.Address)
+        val target = httpsUri(url) ?: throw KinPageError(Issue.Address)
         val connection = target.toURL().openConnection() as HttpsURLConnection
         connection.instanceFollowRedirects = false
         connection.useCaches = false
@@ -240,7 +247,7 @@ internal object AndroidHttps : HttpsTransport {
         try {
             if (body != null) {
                 val bytes = body.toByteArray()
-                if (bytes.size > requestLimit) throw KinpageError(Issue.Publication)
+                if (bytes.size > requestLimit) throw KinPageError(Issue.Publication)
                 connection.requestMethod = "POST"
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(bytes.size)
@@ -257,17 +264,17 @@ internal object AndroidHttps : HttpsTransport {
                 while (true) {
                     val count = stream.read(buffer)
                     if (count < 0) break
-                    if (System.nanoTime() > deadline) throw KinpageError(Issue.Timeout)
-                    if (output.size() + count > maxBytes) throw KinpageError(Issue.Response)
+                    if (System.nanoTime() > deadline) throw KinPageError(Issue.Timeout)
+                    if (output.size() + count > maxBytes) throw KinPageError(Issue.Response)
                     output.write(buffer, 0, count)
                 }
                 output.toString(Charsets.UTF_8.name())
             }
             return HttpReply(code, text, location)
         } catch (_: SocketTimeoutException) {
-            throw KinpageError(Issue.Timeout)
+            throw KinPageError(Issue.Timeout)
         } catch (_: IOException) {
-            throw KinpageError(Issue.Offline)
+            throw KinPageError(Issue.Offline)
         } finally {
             connection.disconnect()
         }
@@ -281,42 +288,42 @@ internal class DesktopClient(private val transport: HttpsTransport = AndroidHttp
             offer.identity + "/pair", headers("Bearer $token"), body.toString(), 4096,
         )
         when (reply.code) {
-            403 -> throw KinpageError(Issue.PairCode)
-            409 -> throw KinpageError(Issue.DeviceLimit)
+            403 -> throw KinPageError(Issue.PairCode)
+            409 -> throw KinPageError(Issue.DeviceLimit)
         }
         val result = checked(reply)
-        if (result.string("hostId") != offer.host) throw KinpageError(Issue.WrongDesktop)
+        if (result.string("hostId") != offer.host) throw KinPageError(Issue.WrongDesktop)
         return relayConnection(offer.origin, offer.host, result.string("desktopId"), result.string("name").orEmpty(), token)
     }
 
     fun workspace(desktop: DesktopConnection): Workspace {
         val workspace = parseWorkspace(checked(request(desktop, "workspace")))
         if (desktop is DesktopConnection.Relay && workspace.desktopId != desktop.desktopId) {
-            throw KinpageError(Issue.WrongDesktop)
+            throw KinPageError(Issue.WrongDesktop)
         }
         return workspace
     }
 
     fun tasks(desktop: DesktopConnection, desktopId: String): List<PublishTask> {
         val json = checked(request(desktop, "publish-tasks?limit=50", desktopId))
-        return (json.optJSONArray("tasks")?.objects() ?: throw KinpageError(Issue.Response))
+        return (json.optJSONArray("tasks")?.objects() ?: throw KinPageError(Issue.Response))
             .map { parseTask(it, desktopId) }
     }
 
     fun task(desktop: DesktopConnection, desktopId: String, id: String): PublishTask {
-        if (uuid(id) == null) throw KinpageError(Issue.UnknownTask)
+        if (uuid(id) == null) throw KinPageError(Issue.UnknownTask)
         val json = checked(request(desktop, "publish-tasks/$id", desktopId), Issue.UnknownTask)
-        return parseTask(json, desktopId).also { if (it.id != id) throw KinpageError(Issue.Response) }
+        return parseTask(json, desktopId).also { if (it.id != id) throw KinPageError(Issue.Response) }
     }
 
     fun submit(desktop: DesktopConnection, publication: Publication): PublishTask {
-        if (desktop.identity != publication.identity) throw KinpageError(Issue.WrongDesktop)
+        if (desktop.identity != publication.identity) throw KinPageError(Issue.WrongDesktop)
         val reply = request(desktop, "publish-tasks", publication.desktopId, publication.operationId, publication.body())
         val json = checked(reply)
-        if (reply.code !in setOf(200, 202)) throw KinpageError(Issue.Response)
+        if (reply.code !in setOf(200, 202)) throw KinPageError(Issue.Response)
         val task = parseTask(json, publication.desktopId)
         if (task.articleId != uuid(publication.draftId) || task.siteId != uuid(publication.siteId) || task.source != "mobile") {
-            throw KinpageError(Issue.Response)
+            throw KinPageError(Issue.Response)
         }
         return task
     }
@@ -326,7 +333,12 @@ internal class DesktopClient(private val transport: HttpsTransport = AndroidHttp
         operationId: String? = null, body: String? = null,
     ): HttpReply {
         val headers = headers(desktop.authorization()).toMutableMap()
-        desktopId?.let { headers["X-Kinpage-Desktop-Id"] = it }
+        desktopId?.let {
+            // Send a single request, including for non-idempotent operations.
+            // Pre-KinLink relays and direct v0.2.0 desktops read only the second name.
+            headers["X-KinLink-Desktop-Id"] = it
+            headers["X-Kinpage-Desktop-Id"] = it
+        }
         operationId?.let { headers["Idempotency-Key"] = it }
         return transport.send(desktop.mobileRoot + path, headers, body, desktopResponseLimit)
     }
@@ -337,7 +349,7 @@ internal class DesktopClient(private val transport: HttpsTransport = AndroidHttp
 
     private fun checked(reply: HttpReply, missing: Issue = Issue.Unsupported): JSONObject {
         if (reply.code in 200..299) return jsonObject(reply.text)
-        throw KinpageError(when (reply.code) {
+        throw KinPageError(when (reply.code) {
             401, 403 -> Issue.Authentication
             404 -> missing
             409 -> Issue.Conflict

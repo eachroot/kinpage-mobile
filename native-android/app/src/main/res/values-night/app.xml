@@ -1,5 +1,5 @@
 <resources>
-    <style name="KinpageTheme" parent="android:style/Theme.Material.NoActionBar">
+    <style name="KinPageTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">#000000</item>
         <item name="android:windowLightStatusBar">false</item>
