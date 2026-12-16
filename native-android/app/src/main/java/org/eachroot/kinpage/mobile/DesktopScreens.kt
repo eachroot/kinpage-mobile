@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import android.os.Build
 import androidx.compose.foundation.clickable
@@ -86,8 +86,8 @@ internal fun DesktopScreen(model: WorkspaceModel, back: () -> Unit, pair: () -> 
             EmptyPanel(
                 title = wording("在桌面生成配对码", "Generate a Pairing Code on Desktop"),
                 body = wording(
-                    "打开桌面版邻页的「设置 → 手机远程」，启用中继后点击生成配对二维码。",
-                    "Open Settings → Mobile remote in Kinpage on your desktop to generate a pairing QR code.",
+                    "在桌面版邻页的「设置 → 更多设置 → 插件」中启用「手机远程」。打开插件设置，连接中继后生成配对二维码。",
+                    "In KinPage on your desktop, enable Mobile Remote under Settings → More Settings → Plugins. Open the plugin settings, connect to the relay and generate a pairing QR code.",
                 ),
                 icon = Icons.Outlined.Settings,
             )
@@ -182,7 +182,7 @@ internal fun PairScreen(model: WorkspaceModel, externalOffer: PairingOffer?, bac
             scan = false
             pasted = ""
             invalid = false
-        } catch (_: KinpageError) {
+        } catch (_: KinPageError) {
             invalid = true
         }
     }
@@ -202,8 +202,8 @@ internal fun PairScreen(model: WorkspaceModel, externalOffer: PairingOffer?, bac
                     Text(wording("扫描桌面二维码", "Scan Desktop QR Code"), style = MaterialTheme.typography.titleMedium)
                     Muted(
                         wording(
-                            "打开桌面版邻页的「设置 → 手机远程」，生成配对二维码。",
-                            "Open Settings → Mobile remote in Kinpage on the desktop to generate a pairing code.",
+                            "在桌面版邻页的「手机远程」插件设置中生成配对二维码。",
+                            "In KinPage on your desktop, open the Mobile Remote plugin settings and generate a pairing QR code.",
                         ),
                     )
                     if (scan) {

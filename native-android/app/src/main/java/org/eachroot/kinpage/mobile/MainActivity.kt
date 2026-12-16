@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -105,8 +105,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         if (savedInstanceState == null) accept(intent)
         setContent {
-            KinpageTheme {
-                KinpageWorkspace(model, incomingLink) { incomingLink = null }
+            KinPageTheme {
+                KinPageWorkspace(model, incomingLink) { incomingLink = null }
             }
         }
     }
@@ -318,7 +318,7 @@ private fun Bundle.pageEntry(): PageEntry? {
 }
 
 @Composable
-private fun KinpageWorkspace(model: WorkspaceModel, incomingLink: String?, consumedLink: () -> Unit) {
+private fun KinPageWorkspace(model: WorkspaceModel, incomingLink: String?, consumedLink: () -> Unit) {
     val wording = language()
     val messages = remember { SnackbarHostState() }
     val pageState = rememberSaveableStateHolder()

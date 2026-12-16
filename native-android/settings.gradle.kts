@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "KinpageAndroid"
+rootProject.name = "KinPageMobile"
 include(":app")

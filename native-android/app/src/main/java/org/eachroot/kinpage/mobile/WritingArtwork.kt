@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -261,8 +261,8 @@ internal fun badgeAccentColor(id: BadgeId): Color = when (id) {
 internal fun BadgeMedalGraphic(
     id: BadgeId,
     unlocked: Boolean,
-    size: Dp = 44.dp,
     modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
 ) {
     val accent = badgeAccentColor(id)
     val lockedRing = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)

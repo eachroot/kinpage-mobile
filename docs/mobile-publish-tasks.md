@@ -1,14 +1,18 @@
 # 移动端共享发布任务接口
 
-手机通过中继和桌面协同发布稿件。桌面应用提供任务记录、执行发布和核验托管，手机在写作台的「发布任务」中查询两端发起的任务。
+KinPage Mobile（邻页移动端）通过 KinLink（邻通）与 KinPage（邻页）桌面端协同发布。桌面应用提供任务记录、执行发布和核验托管，手机在写作台的「发布任务」中查询两端发起的任务。
 
 ## 连接
 
-二维码格式为 `kinpage://pair?v=1&relay=<HTTPS origin>&host=<hostId>&code=<code>`。手机为配对生成独立的设备凭据，在 `POST /remote/v1/desktops/{hostId}/pair` 中使用 `Authorization: Bearer <device token>`，JSON 请求体为 `{"code":"…","name":"…"}`。桌面返回 `hostId`、`desktopId` 和 `name`。原凭据可以找回这次已经落盘的配对回执。
+新配对默认设备中继为 `https://kinlink.eachroot.com`。桌面将所选中继的 HTTPS 源地址编码到 `relay` 参数，手机按该地址发起配对。
 
-配对后，以下 `/v0/mobile/` 路由经 `/remote/v1/desktops/{hostId}/mobile/` 访问，使用同一设备凭据。每次请求都由目标桌面核对授权。`401` 表示需要重新配对，`503` 表示桌面离线。任务请求仍携带 `X-Kinpage-Desktop-Id` 和 `Idempotency-Key`，客户端按中继地址、桌面路由和桌面资料库身份恢复原任务。
+旧官方中继已停用。设备中继的请求路径为 `/remote/v1/`。中继源地址参与桌面端 `hostId` 的计算，设备授权也绑定该地址。切换时先核对待交稿件和已受理任务，再由桌面端生成新的配对二维码。手机读取新二维码中的 `relay` 和 `host`，不要直接替换原连接中的主机名或向新地址转发原令牌。自建中继和手动直连独立配置。
 
-手动直连使用 `/v0/mobile/` 并要求本地 API 启用 Basic 认证。代理需保留路径、`Authorization`、`X-Kinpage-Desktop-Id` 和 `Idempotency-Key`，为响应设置 `Cache-Control: no-store`。客户端使用可信 HTTPS 并拒绝重定向。
+二维码格式为 `kinlink://pair?v=1&relay=<HTTPS origin>&host=<hostId>&code=<code>`。手机为配对生成独立的设备凭据，在 `POST /remote/v1/desktops/{hostId}/pair` 中使用 `Authorization: Bearer <device token>`，JSON 请求体为 `{"code":"…","name":"…"}`。桌面返回 `hostId`、`desktopId` 和 `name`。原凭据可以找回这次已经落盘的配对回执。
+
+配对后，以下 `/v0/mobile/` 路由经 `/remote/v1/desktops/{hostId}/mobile/` 访问，使用同一设备凭据。每次请求都由目标桌面核对授权。`401` 表示需要重新配对，`503` 表示桌面离线。任务请求携带 `X-KinLink-Desktop-Id` 和 `Idempotency-Key`，客户端按中继地址、桌面路由和桌面资料库身份恢复原任务。
+
+手动直连使用 `/v0/mobile/` 并要求本地 API 启用 Basic 认证。代理需保留路径、`Authorization`、`X-KinLink-Desktop-Id` 和 `Idempotency-Key`，为响应设置 `Cache-Control: no-store`。客户端使用可信 HTTPS 并拒绝重定向。
 
 `GET /v0/mobile/workspace` 验证连接并返回桌面身份和可访问站点。桌面身份是跨重启保持稳定的 UUID。站点 ID 沿用桌面资料库中的标识。
 
@@ -26,7 +30,7 @@ Android 客户端要求工作区声明 `publishTasksVersion: 1`。已在本机�
 
 ## 创建和查询任务
 
-下面的任务路由均要求 `X-Kinpage-Desktop-Id`。桌面先校验身份和授权，再读取任务或写入资料库。桌面身份校验失败返回 `412`。
+下面的任务路由均要求 `X-KinLink-Desktop-Id`。为支持已发布的 Windows v0.2.0 和旧中继，过渡期手机在同一次请求里附带同值的 `X-Kinpage-Desktop-Id`。新中继和桌面拒绝冲突或重复的目标头。桌面先校验身份和授权，再读取任务或写入资料库。桌面身份校验失败返回 `412`。
 
 | 方法和路径 | 成功响应 |
 | --- | --- |
@@ -88,13 +92,13 @@ Android 客户端要求工作区声明 `publishTasksVersion: 1`。已在本机�
 - `taskId`、`desktopId`、`siteId` 和可选的 `articleId` 是 UUID。移动端发起的任务始终带回请求中的文章 ID。桌面发起整站发布时可以省略文章 ID。
 - `source` 为 `desktop` 或 `mobile`。每次状态或结果变化递增 `version`，从 1 开始。时间字段使用 Unix 毫秒。
 - `status` 为 `accepted`、`publishing`、`verifying`、`completed` 或 `failed`。完成和失败为终态。失败时必须提供 `failure` 对象，内含机器可读的 `code` 和面向用户的 `message`。
-- `result` 在有发布结果时提供。桌面为文章生成 HTTPS 分享地址，有站点 IPNS 时使用该站点的 IPNS 入口。Kinpin 核验通过后也优先使用这个入口。桌面比较本次发布 CID 与远端核验快照，匹配后提供 `hosted`。`hosted.cid` 与 `result.cid` 使用相同格式。
+- `result` 在有发布结果时提供。桌面为文章生成 HTTPS 分享地址，有站点 IPNS 时使用该站点的 IPNS 入口。KinPin 核验通过后也优先使用这个入口。桌面比较本次发布 CID 与远端核验快照，匹配后提供 `hosted`。`hosted.cid` 与 `result.cid` 使用相同格式。
 
 ## 联调验收
 
 1. 连接实现了工作区和任务接口的 Windows 构建。从桌面发起发布，在手机的「写作台 → 发布任务」打开该条目，核对任务 ID 和阶段。
 2. 从手机确认发布。桌面落盘后故意丢弃首次 HTTP 回执，再关闭并重开手机 App。打开发布任务，从原操作恢复回执，核对桌面只有一条任务和一篇文章。
 3. 在手机查看进行中的任务时切断连接，重新连线或回到 App 前台后查看同一 ID 的进度。切换到另一个桌面时，原操作仍指向最初的桌面和站点。
-4. 对已配置 Kinpin 的站点先返回上一次核验的 CID，再返回本次 CID。手机应先显示「托管核验」，匹配后才显示「已托管」及可打开的 HTTPS 文章地址。
+4. 对已配置 KinPin 的站点先返回上一次核验的 CID，再返回本次 CID。手机应先显示「托管核验」，匹配后才显示「已托管」及可打开的 HTTPS 文章地址。
 
-在 `native-android/` 运行 Gradle 的 `:app:testDebugUnitTest` 可检查配对链接、桌面身份校验、丢失回执后的重复提交和托管版本匹配。使用启用了工作区和 Kinpin 的 Windows 构建完成两端联调。
+在 `native-android/` 运行 Gradle 的 `:app:testDebugUnitTest` 可检查配对链接、桌面身份校验、丢失回执后的重复提交和托管版本匹配。使用启用了工作区和 KinPin 的 Windows 构建完成两端联调。

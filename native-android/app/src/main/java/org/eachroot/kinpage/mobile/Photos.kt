@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import android.content.ContentResolver
 import android.graphics.Bitmap
@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import android.util.Base64
+import androidx.core.graphics.createBitmap
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -20,13 +21,13 @@ private const val maxPhotoSide = 1800
 internal fun importPhoto(resolver: ContentResolver, uri: Uri): String = try {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw KinpageError(Issue.Photo)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw KinPageError(Issue.Photo)
     val options = BitmapFactory.Options()
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxPhotoSide * 2) sample *= 2
     options.inSampleSize = sample
     val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-        ?: throw KinpageError(Issue.Photo)
+        ?: throw KinPageError(Issue.Photo)
     val orientation = try {
         resolver.openInputStream(uri)?.use {
             ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -42,9 +43,9 @@ internal fun importPhoto(resolver: ContentResolver, uri: Uri): String = try {
         oriented.recycle()
     }
 } catch (_: IOException) {
-    throw KinpageError(Issue.Photo)
+    throw KinPageError(Issue.Photo)
 } catch (_: SecurityException) {
-    throw KinpageError(Issue.Photo)
+    throw KinPageError(Issue.Photo)
 }
 
 private fun Bitmap.oriented(orientation: Int?): Bitmap {
@@ -69,7 +70,7 @@ private fun compressPhoto(source: Bitmap): String {
         val scale = side.toFloat() / longSide
         val width = (source.width * scale).roundToInt().coerceAtLeast(1)
         val height = (source.height * scale).roundToInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height)
         try {
             Canvas(bitmap).apply {
                 drawColor(Color.WHITE)
@@ -86,5 +87,5 @@ private fun compressPhoto(source: Bitmap): String {
         }
         side = (side * 0.8).roundToInt().coerceAtLeast(1)
     }
-    throw KinpageError(Issue.Photo)
+    throw KinPageError(Issue.Photo)
 }

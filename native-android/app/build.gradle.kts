@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.puremixlab.kinpage.android"
+    namespace = "org.eachroot.kinpage.mobile"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.puremixlab.kinpage"
+        applicationId = "org.eachroot.kinpage.mobile"
         minSdk = 24
         targetSdk = 36
         versionCode = 4
@@ -16,7 +16,7 @@ android {
     }
 
     buildTypes {
-        debug { applicationIdSuffix = ".native" }
+        debug { applicationIdSuffix = ".debug" }
     }
 
     compileOptions {

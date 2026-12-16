@@ -1,6 +1,6 @@
 /* finesse · register=h5+product · design-language=apple · apple-mode=app
  * A=system-grouped+blue · B=system-sans · C=inset-grouped-list · D=ios-push · E=clean-surface */
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -8,7 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -72,7 +72,7 @@ import java.util.Date
 internal val IosGreenLight = Color(0xff248a3d)
 internal val IosGreenDark = Color(0xff30d158)
 
-private val KinpageLight = lightColorScheme(
+private val KinPageLight = lightColorScheme(
     primary = Color(0xff007aff),
     onPrimary = Color(0xffffffff),
     primaryContainer = Color(0xffe5f1ff),
@@ -103,7 +103,7 @@ private val KinpageLight = lightColorScheme(
     onErrorContainer = Color(0xffb31b12),
 )
 
-private val KinpageDark = darkColorScheme(
+private val KinPageDark = darkColorScheme(
     primary = Color(0xff0a84ff),
     onPrimary = Color(0xffffffff),
     primaryContainer = Color(0xff0a294d),
@@ -134,7 +134,7 @@ private val KinpageDark = darkColorScheme(
     onErrorContainer = Color(0xffff9a94),
 )
 
-private val KinpageTypography = Typography(
+private val KinPageTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = 32.sp,
@@ -213,7 +213,7 @@ private val KinpageTypography = Typography(
     ),
 )
 
-private val KinpageShapes = Shapes(
+private val KinPageShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp),
@@ -221,10 +221,10 @@ private val KinpageShapes = Shapes(
 )
 
 @Composable
-internal fun KinpageTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = if (isSystemInDarkTheme()) KinpageDark else KinpageLight,
-    typography = KinpageTypography,
-    shapes = KinpageShapes,
+internal fun KinPageTheme(content: @Composable () -> Unit) = MaterialTheme(
+    colorScheme = if (isSystemInDarkTheme()) KinPageDark else KinPageLight,
+    typography = KinPageTypography,
+    shapes = KinPageShapes,
     content = content,
 )
 
@@ -233,7 +233,7 @@ internal class Language(configuration: Configuration) {
     operator fun invoke(zh: String, en: String): String = if (chinese) zh else en
 
     fun issue(issue: Issue): String = when (issue) {
-        Issue.PairLink -> invoke("无法识别这个邻页桌面配对链接。", "This is not a Kinpage desktop pairing link.")
+        Issue.PairLink -> invoke("无法识别这个邻页桌面配对链接。", "This is not a KinPage desktop pairing link.")
         Issue.PairCode -> invoke("配对码已使用或过期，请在桌面重新生成。", "This code has expired or was used. Generate another on the desktop.")
         Issue.DeviceLimit -> invoke("桌面配对的设备已满。", "This desktop has reached its paired device limit.")
         Issue.Name -> invoke("请输入较短的手机名称。", "Enter a shorter phone name.")
@@ -241,7 +241,7 @@ internal class Language(configuration: Configuration) {
         Issue.Authentication -> invoke("桌面拒绝访问。请重新配对或检查口令。", "Access was denied. Pair again or check the credentials.")
         Issue.Offline -> invoke("无法连接桌面，请检查桌面和网络。", "Could not connect. Check the desktop and your network.")
         Issue.Timeout -> invoke("桌面响应超时。可以重试。", "The desktop took too long to respond. You can retry.")
-        Issue.Unsupported -> invoke("请使用支持此功能的新版邻页桌面端。", "Update Kinpage on the desktop to use this feature.")
+        Issue.Unsupported -> invoke("请使用支持此功能的新版邻页桌面端。", "Update KinPage on the desktop to use this feature.")
         Issue.WrongDesktop -> invoke("请连接这份稿件最初选择的桌面。", "Reconnect to the desktop originally selected for this draft.")
         Issue.UnknownTask -> invoke("桌面找不到这条任务。", "The desktop could not find this task.")
         Issue.Conflict -> invoke("桌面存在不同版本。请核对后再处理。", "The desktop has a different version. Review the article before continuing.")
@@ -698,7 +698,7 @@ internal fun displayTime(value: Long): String = DateFormat.getDateTimeInstance(D
 internal fun Context.openPage(value: String) {
     val url = httpsUri(value) ?: return
     try {
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.toASCIIString())).addCategory(Intent.CATEGORY_BROWSABLE))
+        startActivity(Intent(Intent.ACTION_VIEW, url.toASCIIString().toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
     } catch (_: ActivityNotFoundException) {
         copyText(url.toASCIIString(), "HTTPS")
     }

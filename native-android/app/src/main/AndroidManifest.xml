@@ -5,14 +5,15 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
-        android:name=".KinpageApp"
+        android:name=".KinPageApp"
         android:allowBackup="false"
+        android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@drawable/kinpage_icon"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
-        android:theme="@style/KinpageTheme"
+        android:theme="@style/KinPageTheme"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
@@ -27,7 +28,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="kinpage" android:host="pair" />
+                <data android:scheme="kinlink" android:host="pair" />
             </intent-filter>
         </activity>
     </application>

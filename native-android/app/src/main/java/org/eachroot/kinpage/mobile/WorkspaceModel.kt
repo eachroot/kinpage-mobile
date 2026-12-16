@@ -1,4 +1,4 @@
-package com.puremixlab.kinpage.android
+package org.eachroot.kinpage.mobile
 
 import android.app.Application
 import android.net.Uri
@@ -29,7 +29,7 @@ internal data class TaskRow(
 }
 
 internal class WorkspaceModel(application: Application) : AndroidViewModel(application) {
-    private val app = application as KinpageApp
+    private val app = application as KinPageApp
     private val edits = Mutex()
     private var refreshJob: Job? = null
     private var refreshAgain = false
@@ -243,7 +243,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
                 app.store.cacheWorkspace(existing.identity, app.desktop.workspace(existing))
                 app.vault.select(existing.identity)
                 return@connect
-            } catch (error: KinpageError) {
+            } catch (error: KinPageError) {
                 if (error.issue != Issue.Authentication && error.issue != Issue.WrongDesktop) throw error
             }
         }
@@ -340,7 +340,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 if (activeDevice === chosen && phoneConnected) {
-                    val issue = (error as? KinpageError)?.issue ?: Issue.Response
+                    val issue = (error as? KinPageError)?.issue ?: Issue.Response
                     connectionIssue = issue
                     presence = if (issue == Issue.Offline || issue == Issue.Timeout) Presence.Offline else Presence.Attention
                 }
@@ -363,7 +363,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
                 app.schedule(it.draftId)
                 try {
                     app.deliver(it.draftId, updateAccepted = false)
-                } catch (_: KinpageError) {
+                } catch (_: KinPageError) {
                     // The queue retains the immutable original request or records a definite rejection.
                 }
             }
@@ -410,13 +410,13 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
     }
 
     fun refreshFeeds() = feedAction {
-        var skipped: KinpageError? = null
+        var skipped: KinPageError? = null
         val selected = sources.filter { readingSource == null || it.id == readingSource }
         withContext(Dispatchers.IO) {
             for (source in selected) {
                 try {
                     app.store.saveFeed(app.feeds.load(source.url, discover = false), source.id)
-                } catch (error: KinpageError) {
+                } catch (error: KinPageError) {
                     skipped = error
                 }
             }
@@ -489,7 +489,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
 
     private fun show(error: Exception) {
         if (error is CancellationException) throw error
-        actionIssue = (error as? KinpageError)?.issue ?: Issue.Storage
+        actionIssue = (error as? KinPageError)?.issue ?: Issue.Storage
     }
 }
 
