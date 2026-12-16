@@ -6,7 +6,7 @@ KinPage Mobile 是 [EachRoot（森邻）](https://github.com/eachroot) 的 Andro
 - 通过 HTTPS 订阅 RSS、Atom、JSON Feed 或 Planet 站点。正文缓存在本机，已读状态和收藏在刷新后仍保留。订阅里的图片和外部媒体可从原文查看。
 - 通过 [KinLink](https://github.com/eachroot/kinlink) 连接 [KinPage 桌面端](https://github.com/eachroot/kinpage) 后，选择站点并发布。桌面支持共享任务时，可在手机的「写作台 → 发布任务」查看两端发起的发布、进度和文章链接。
 
-桌面版和移动版共用 [KinPage 官网](https://kinpage.eachroot.org/)。`kinpage.eachroot.com` 仅作预留。新配对默认使用 `https://kinlink.eachroot.com`。手机按桌面二维码中的地址连接。已配对设备保留原中继地址，包括 `remote.ethna.me`、`connect.ethna.me` 和自建中继。请勿手动改写已保存的地址或转发设备令牌。
+桌面版和移动版共用 [KinPage 官网](https://kinpage.eachroot.org/)。`kinpage.eachroot.com` 仅作预留。新配对默认使用 `https://kinlink.eachroot.com`。手机按桌面二维码中的地址连接。如使用已停用的官方中继，请先核对待交稿件和已受理的任务，再在桌面选择 `https://kinlink.eachroot.com`，用手机扫描新二维码重新配对。自建中继地址由使用者选择。请勿手动改写已保存的地址或转发设备令牌。
 
 ## 构建和运行
 
