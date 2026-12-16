@@ -330,7 +330,7 @@ internal fun WritingHome(
                                             val metaParts = buildList {
                                                 if (published) draft.siteName?.let(::add)
                                                 if (hasPhoto) add(wording("含配图", "Photo"))
-                                                if (charCount > 0) add(wording("$charCount 字", "$charCount chars"))
+                                                if (charCount > 0) add(wording("$charCount 字", if (charCount == 1) "1 char" else "$charCount chars"))
                                             }
                                             if (metaParts.isNotEmpty()) {
                                                 Text(
@@ -542,8 +542,10 @@ private fun HeroOverviewSlide(
                 label = "linked headline",
             ) { (isPub, count) ->
                 Text(
-                    if (isPub) wording("已发布 $count 篇作品", "$count Published Articles")
-                    else wording("手头有 $count 篇草稿", "$count Active Drafts"),
+                    wording(
+                        if (isPub) "已发布 $count 篇作品" else "手头有 $count 篇草稿",
+                        englishWritingHeadline(isPub, count),
+                    ),
                     style = MaterialTheme.typography.headlineLarge.copy(fontSize = 27.sp),
                     color = Color.White,
                 )
@@ -1205,7 +1207,7 @@ internal fun ColumnScope.DraftScreen(
                 ) {
                     Text("Markdown", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     Text(
-                        wording("$charCount 字", "$charCount chars"),
+                        wording("$charCount 字", if (charCount == 1) "1 char" else "$charCount chars"),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                     )

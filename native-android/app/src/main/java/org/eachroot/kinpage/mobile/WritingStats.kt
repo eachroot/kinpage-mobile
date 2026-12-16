@@ -6,6 +6,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
+internal fun englishWritingHeadline(published: Boolean, count: Int): String {
+    val label = if (published) "Published Article" else "Active Draft"
+    return if (count == 1) "1 $label" else "$count ${label}s"
+}
+
 internal data class CalendarDayCell(
     val date: LocalDate,
     val count: Int,

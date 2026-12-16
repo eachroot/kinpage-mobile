@@ -9,6 +9,15 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 class WritingStatsTest {
+    @Test
+    fun englishHeadlinesUseSingularOnlyForOne() {
+        assertEquals("0 Active Drafts", englishWritingHeadline(false, 0))
+        assertEquals("1 Active Draft", englishWritingHeadline(false, 1))
+        assertEquals("2 Active Drafts", englishWritingHeadline(false, 2))
+        assertEquals("1 Published Article", englishWritingHeadline(true, 1))
+        assertEquals("2 Published Articles", englishWritingHeadline(true, 2))
+    }
+
     private val zone = ZoneOffset.UTC
 
     private fun epoch(date: LocalDate): Long = date.atStartOfDay(zone).toInstant().toEpochMilli()
