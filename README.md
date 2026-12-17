@@ -1,3 +1,5 @@
+<a name="kinpage-mobile邻页移动端"></a>
+
 <div align="center">
   <a href="https://kinpage.eachroot.org/"><img src="native-android/app/src/main/res/drawable-nodpi/kinpage_icon.png" width="72" alt="KinPage"></a>
   <h1>KinPage Mobile</h1>
@@ -21,6 +23,8 @@
   </tr>
 </table>
 
+<a name="构建和运行"></a>
+
 ## Build for Android
 
 Use JDK 17 and Android SDK Platform 37. Open [native-android](native-android/) in Android Studio, or set `JAVA_HOME` and `ANDROID_HOME` to your installed tools and run these commands in PowerShell.
@@ -37,6 +41,8 @@ Start an emulator or connect an Android test device with USB debugging enabled. 
 
 The app uses Kotlin and Jetpack Compose, supports English and Simplified Chinese, and follows the system’s light or dark theme. See the [Android build guide](https://docs.eachroot.org/kinlink/android.html).
 
+<a name="连接桌面后发布"></a>
+
 ## Pair with Windows
 
 [KinLink](https://github.com/eachroot/kinlink) forwards requests between the phone and your computer. You can use the official relay without running a server. Start with both devices online and create a [site in KinPage](https://docs.eachroot.org/start/first-site.html) if you need one.
@@ -46,7 +52,7 @@ The app uses Kotlin and Jetpack Compose, supports English and Simplified Chinese
 3. **Android** — Open **Settings → Desktop Connection → Pair Desktop**. Scan the code or paste the link from your computer, check the details and authorize the connection. The phone reads the relay address from the code.
 4. **Check** — Select your computer in the paired list. It should appear online and show your intended site. You can switch computers here and revoke a phone’s access from **Mobile Remote** in Windows.
 
-[Pairing guide by desktop version](https://docs.eachroot.org/kinlink/pair.html) · [Run a relay](https://docs.eachroot.org/hosting/kinlink.html)
+[Pairing guide by desktop version](https://docs.eachroot.org/kinlink/pair.html) · [KinLink website](https://kinlink.eachroot.org/) · [Run a relay](https://docs.eachroot.org/hosting/kinlink.html)
 
 ## Send a post once
 
@@ -68,6 +74,8 @@ The phone saves the confirmed submission, site and operation ID before delivery.
 
 Drafts, subscriptions and reading state live in a local SQLite database. Android Keystore protects pairing credentials and manual connection passwords. The phone sends a draft for publication only after confirmation. A submitted post and its attachments may become public.
 
+<a name="切换到-eachroot-包名"></a>
+
 ### Changing apps or package names
 
 Keep your previous app installed. Save unpublished text and photos separately, then check pending submissions and receipts in Windows. Android keeps `org.eachroot.kinpage.mobile` separate from older packages and from the debug app. Drafts, subscriptions, credentials and pending operations do not migrate automatically.
@@ -80,6 +88,8 @@ Pair the new installation using a code from KinPage for Windows v0.2.0 or a curr
 The old official relay has been retired. Check pending posts and accepted tasks before switching. Select a working relay in Windows and generate a new code. A change of relay address changes the connection identity. Never forward old credentials to a new relay. [Pair again](https://docs.eachroot.org/kinlink/pair.html).
 
 </details>
+
+<a name="手动连接"></a>
 
 <details>
 <summary>Manual HTTPS connection for an existing private gateway</summary>

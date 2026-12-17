@@ -1,3 +1,5 @@
+<a name="kinpage-mobile邻页移动端"></a>
+
 <div align="center">
   <a href="https://kinpage.eachroot.org/zh/"><img src="native-android/app/src/main/res/drawable-nodpi/kinpage_icon.png" width="72" alt="邻页"></a>
   <h1>KinPage Mobile · 邻页移动端</h1>
@@ -21,6 +23,8 @@
   </tr>
 </table>
 
+<a name="构建和运行"></a>
+
 ## 构建 Android 测试版
 
 准备 JDK 17 和 Android SDK Platform 37。可以用 Android Studio 打开 [native-android](native-android/) 目录。使用 PowerShell 时，先把 `JAVA_HOME` 和 `ANDROID_HOME` 指向本机安装目录。
@@ -37,6 +41,8 @@ Set-Location kinpage-mobile/native-android
 
 应用使用 Kotlin 和 Jetpack Compose，支持简体中文和英文，浅色与深色外观跟随系统。详见 [Android 构建指南](https://docs.eachroot.org/zh/kinlink/android.html)。
 
+<a name="连接桌面后发布"></a>
+
 ## 配对 Windows 电脑
 
 [KinLink（邻通）](https://github.com/eachroot/kinlink) 在手机和电脑之间转发请求。使用官方中继就可以配对，无需自建服务器。先让两台设备联网，在 Windows 版邻页里[创建站点](https://docs.eachroot.org/zh/start/first-site.html)。
@@ -46,7 +52,7 @@ Set-Location kinpage-mobile/native-android
 3. **在手机上授权。** 打开「设置 → 桌面连接 → 配对桌面」，扫码或粘贴从自己电脑复制的链接。核对电脑和中继后确认授权。手机会从配对码读取中继地址。
 4. **核对站点。** 选中已配对的电脑，确认它显示在线且能看到目标站点。可在手机上切换电脑，也可在电脑的「手机远程」中撤销某台手机的访问权限。
 
-[按桌面版本查看配对指南](https://docs.eachroot.org/zh/kinlink/pair.html) · [自建中继](https://docs.eachroot.org/zh/hosting/kinlink.html)
+[按桌面版本查看配对指南](https://docs.eachroot.org/zh/kinlink/pair.html) · [邻通官网](https://kinlink.eachroot.org/zh/) · [自建中继](https://docs.eachroot.org/zh/hosting/kinlink.html)
 
 ## 提交稿件与查看回执
 
@@ -68,6 +74,8 @@ Set-Location kinpage-mobile/native-android
 
 草稿、订阅和阅读状态保存在手机的 SQLite 数据库中。Android Keystore 保护配对凭据和手动连接口令。手机只在你确认发布后才提交稿件。发布后的正文和附件可能被公开访问。
 
+<a name="切换到-eachroot-包名"></a>
+
 ### 切换应用或包名
 
 保留原应用，另存未发布的文字和图片，并在电脑核对待交稿件与在途任务的回执。Android 将 `org.eachroot.kinpage.mobile` 与旧包、调试包视为不同应用。草稿、订阅、配对凭据和待交任务不会自动迁移。
@@ -80,6 +88,8 @@ Set-Location kinpage-mobile/native-android
 旧官方中继已经停用。先核对待交稿件和已受理任务，再在电脑上选择可用的中继并生成新二维码。中继地址变更会改变连接身份，请勿向新地址转发原凭据，按[配对指南](https://docs.eachroot.org/zh/kinlink/pair.html)重新扫码。
 
 </details>
+
+<a name="手动连接"></a>
 
 <details>
 <summary>已有可信 HTTPS 网关时手动连接</summary>
