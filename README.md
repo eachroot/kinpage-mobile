@@ -1,57 +1,111 @@
-# KinPage Mobile（邻页移动端）
+<div align="center">
+  <a href="https://kinpage.eachroot.org/"><img src="native-android/app/src/main/res/drawable-nodpi/kinpage_icon.png" width="72" alt="KinPage"></a>
+  <h1>KinPage Mobile</h1>
+  <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+  <h3>Write offline. Send drafts to your PC.</h3>
+  <p>Write in Markdown and read saved articles on Android. When you’re ready to publish, send the post to <a href="https://github.com/eachroot/kinpage">KinPage on Windows</a>.</p>
+  <p><strong><a href="#build-for-android">Build for Android</a></strong> · <a href="#pair-with-windows">Pair with Windows</a> · <a href="https://docs.eachroot.org/kinlink/send.html">Track a post</a></p>
+</div>
 
-**Android · Build from source.** Use JDK 17 and Android SDK 37. Run `gradlew.bat :app:assembleDebug` inside `native-android` for a local test build. [Pair your phone with KinPage on Windows](https://kinlink.eachroot.org/#guide). For the official relay, use `https://kinlink.eachroot.com` on the desktop before pairing. The phone never runs an IPFS node.
+**Android 7.0 or later · Build from source.** This repository provides the source for a test build. You can write and read without a computer. Publishing requires a Windows desktop with a site. The computer runs IPFS and publishes the site.
 
-目前提供源码构建，调试包供本机测试。正式分发前需核对商店应用标识和发布签名。
+<table>
+  <tr>
+    <td width="32%" align="center"><img src="docs/android-writing.png" width="182" alt="KinPage Mobile writing screen with Drafts, Tasks, Connect to KinPage and the new draft button"></td>
+    <td valign="middle">
+      <h3>Try it offline</h3>
+      <p><strong>Write.</strong> Tap <strong>+</strong> on the Writing screen, type a short note and leave the editor. Turn off the network and reopen the draft. Changes are saved as you type.</p>
+      <p><strong>Read.</strong> While online, follow an RSS, Atom, JSON Feed or Planet site over HTTPS. Open an article, then read its saved text offline. Read status and favorites survive a refresh. Visit the original page for images and other media.</p>
+      <p><strong>Publish.</strong> Pair once, choose a draft and confirm the site. Find the result under <strong>Writing → Tasks</strong>.</p>
+    </td>
+  </tr>
+</table>
 
-KinPage Mobile 是 [EachRoot（森邻）](https://github.com/eachroot) 的 Android 写作与阅读应用。你可以离线写稿、阅读订阅，也可以通过 **KinLink（邻通）** 连接 [KinPage（邻页）桌面端](https://github.com/eachroot/kinpage)，把确认发布的稿件交给自己的电脑。
+## Build for Android
 
-- 在写作台创建 Markdown 草稿，随输入保存，可从相册选择一张配图并随稿发布。
-- 通过 HTTPS 订阅 RSS、Atom、JSON Feed 或 Planet 站点。正文缓存在本机，已读状态和收藏在刷新后仍保留。订阅里的图片和外部媒体可从原文查看。
-- 连接桌面版邻页后，选择站点并发布。桌面支持共享任务时，可在手机的「写作台 → 发布任务」查看两端发起的发布、进度和文章链接。
+Use JDK 17 and Android SDK Platform 37. Open [native-android](native-android/) in Android Studio, or set `JAVA_HOME` and `ANDROID_HOME` to your installed tools and run these commands in PowerShell.
 
-## 构建和运行
-
-应用使用 Kotlin 和 Jetpack Compose，支持简体中文、英文以及跟随系统切换的浅色和深色外观。构建需要 JDK 17 和 Android SDK Platform 37.0。在 Android Studio 中打开 `native-android/` 即可构建。使用命令行时，先将 `JAVA_HOME` 和 `ANDROID_HOME` 指向本机安装目录，再从仓库根目录运行以下 PowerShell 命令。
+**If you have a previous installation**, keep it and [save your drafts](#changing-apps-or-package-names) before changing packages.
 
 ```powershell
-Set-Location native-android
+git clone https://github.com/eachroot/kinpage-mobile.git
+Set-Location kinpage-mobile/native-android
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-.\gradlew.bat :app:installDebug
 ```
 
-构建产物为 `native-android/app/build/outputs/apk/debug/app-debug.apk`。第二条 Gradle 命令将调试版安装到已连接的模拟器或 USB 调试设备。调试版使用包名 `org.eachroot.kinpage.mobile.debug`，支持 Android 7.0 及以上。正式版使用 `org.eachroot.kinpage.mobile`，需要正式签名。
+Start an emulator or connect an Android test device with USB debugging enabled. From the same directory run `.\gradlew.bat :app:installDebug`. The debug APK is `app/build/outputs/apk/debug/app-debug.apk`, with application ID `org.eachroot.kinpage.mobile.debug`. Use it on a device you control.
 
-### 切换到 EachRoot 包名
+The app uses Kotlin and Jetpack Compose, supports English and Simplified Chinese, and follows the system’s light or dark theme. See the [Android build guide](https://docs.eachroot.org/kinlink/android.html).
 
-Android 将 `org.eachroot.kinpage.mobile` 作为独立应用安装。旧包的离线草稿、订阅、配对凭据和待交任务不会自动迁入。请先保留原应用，另存未发布的文字和图片，并在桌面核对在途任务的回执。已经受理的稿件无需再交。新应用可以扫描或粘贴 Windows v0.2.0 的配对码，也可以使用新版桌面生成的 `kinlink://pair`。验证草稿和任务后再决定是否移除旧应用。
+## Pair with Windows
 
-正式构建使用 `./gradlew.bat :app:bundleRelease`。请核对生成的 `app/build/outputs/bundle/release/app-release.aab` 的应用 ID 和签名，调试版 APK 不代表正式包通过了验证。
+[KinLink](https://github.com/eachroot/kinlink) forwards requests between the phone and your computer. You can use the official relay without running a server. Start with both devices online and create a [site in KinPage](https://docs.eachroot.org/start/first-site.html) if you need one.
 
-## 连接桌面后发布
+1. **Windows** — In **Settings → More Settings → Plugins**, enable **Mobile Remote** and open its settings. On standalone v0.2.0, use **Settings → Mobile Remote**.
+2. **Relay** — Select `https://kinlink.eachroot.com` or your own HTTPS relay on Windows. Leave `/remote/v1` off the end. Once connected, generate a pairing QR code. Keep the code and link private.
+3. **Android** — Open **Settings → Desktop Connection → Pair Desktop**. Scan the code or paste the link from your computer, check the details and authorize the connection. The phone reads the relay address from the code.
+4. **Check** — Select your computer in the paired list. It should appear online and show your intended site. You can switch computers here and revoke a phone’s access from **Mobile Remote** in Windows.
 
-[KinLink 设备中继](https://github.com/eachroot/kinlink)的新配对默认地址为 `kinlink.eachroot.com`。手机从桌面生成的二维码读取中继地址。使用自建中继时，请在桌面端选择自己的服务，再扫码配对。
+[Pairing guide by desktop version](https://docs.eachroot.org/kinlink/pair.html) · [Run a relay](https://docs.eachroot.org/hosting/kinlink.html)
 
-桌面端与移动端共用 [KinPage 官网](https://kinpage.eachroot.org/)。[KinLink 官网](https://kinlink.eachroot.org/zh/) 提供[配对与交稿指南](https://kinlink.eachroot.org/zh/#guide)。旧官方中继已停用。如需更换中继，先核对待交稿件和发布任务，再用桌面端生成的新二维码[重新配对](docs/mobile-publish-tasks.md#连接)。
+## Send a post once
 
-1. 在 Windows 版邻页的「设置 → 更多设置 → 插件」中启用「手机远程」。打开该插件的设置，连接中继后点「生成配对二维码」。
-2. 在手机的「设置 → 桌面连接 → 配对桌面」扫码并授权。也可以粘贴桌面复制的配对链接。已经配对的桌面可在列表中查看在线状态和切换。
-3. 写好文章后，在写作台选「发布」，选择站点并确认。桌面端可在「手机远程」撤销某台手机的访问权限。
+Use a version of KinPage for Windows that supports shared publishing tasks. Choose a draft. You can attach one photo from your gallery if the desktop supports images. Tap **Publish**, review the destination computer and site, and confirm once. If the computer is offline, **Publish When Desktop Is Online** schedules a retry.
 
-手机仅在确认发布后提交内容。共享发布先在手机保存已确认的稿件、所选站点和操作 ID，再由桌面受理。离线时可以选择「桌面上线后发布」，待交付操作由系统安排重试。断线后打开「发布任务」，手机会用原操作 ID 找回回执，并按任务 ID 继续查询。
+The phone saves the confirmed submission, site and operation ID before delivery. Once Windows accepts it, the computer takes over. **Accepted** means the post is queued. Open **Writing → Tasks** to track posts started on either device and open the published article when it’s ready.
 
-### 手动连接
+| What happened | What to do |
+| --- | --- |
+| Connection lost after confirmation | Leave the draft unchanged. Reopen **Tasks** with the same computer selected. The phone uses the original operation ID to recover the receipt and the task ID to track progress. A new submission can create a duplicate. |
+| Computer offline or `503` | Reopen KinPage on Windows and reconnect the relay. Check the original task. |
+| Access expired or `401` | Review device permissions and existing tasks in Windows before pairing again. |
+| Wrong desktop or `412` | Check the relay and selected desktop library before continuing. |
+| Windows accepted the post but hosting failed | Open the original task. Check the article link and [verified KinPin copy](https://docs.eachroot.org/kinpin/verify.html) separately. |
 
-已有可信 HTTPS 入口转发 `/v0/mobile/*` 的安装可以使用「手动连接」。在 Windows 本地 API 设置中开启 Basic 认证，默认监听 `127.0.0.1:8086`。将 HTTPS 地址、用户名和口令填入手机。下例中的域名、证书和网络访问由使用者配置。
+[Recover a missing receipt](https://docs.eachroot.org/kinlink/send.html) · [Shared publishing API in Chinese](docs/mobile-publish-tasks.md)
+
+## Data and upgrades
+
+Drafts, subscriptions and reading state live in a local SQLite database. Android Keystore protects pairing credentials and manual connection passwords. The phone sends a draft for publication only after confirmation. A submitted post and its attachments may become public.
+
+### Changing apps or package names
+
+Keep your previous app installed. Save unpublished text and photos separately, then check pending submissions and receipts in Windows. Android keeps `org.eachroot.kinpage.mobile` separate from older packages and from the debug app. Drafts, subscriptions, credentials and pending operations do not migrate automatically.
+
+Pair the new installation using a code from KinPage for Windows v0.2.0 or a current `kinlink://pair` link. Verify your drafts and tasks before removing the old app. Do not resend work already accepted by Windows.
+
+<details>
+<summary>Changing relay addresses</summary>
+
+The old official relay has been retired. Check pending posts and accepted tasks before switching. Select a working relay in Windows and generate a new code. A change of relay address changes the connection identity. Never forward old credentials to a new relay. [Pair again](https://docs.eachroot.org/kinlink/pair.html).
+
+</details>
+
+<details>
+<summary>Manual HTTPS connection for an existing private gateway</summary>
+
+Use a trusted HTTPS endpoint that already routes `/v0/mobile/*` to your computer. Enable the **Local API** plugin and Basic authentication in KinPage. The default listener is `127.0.0.1:8086`. In **Connect Manually**, enter your HTTPS URL, username and password.
+
+Replace the example hostname with a domain you control. Configure trusted TLS and network access, preserve authorization and task headers, and disable response caching. The app rejects redirects.
 
 ```caddy
 kinpage.example.org {
     handle /v0/mobile/* {
+        header Cache-Control "no-store"
         reverse_proxy 127.0.0.1:8086
     }
 }
 ```
 
-原生 Android 需要桌面提供共享任务接口。目标站点须在桌面端具备发布能力。Windows 对接要求见 [移动端共享发布任务接口](docs/mobile-publish-tasks.md)。
+The desktop must expose the [shared publishing API](docs/mobile-publish-tasks.md#连接) and allow publishing to the destination site.
 
-草稿、订阅和阅读状态使用本机 SQLite。配对凭据和手动连接口令由 Android Keystore 保护。草稿尚未提交时可离线编辑。
+</details>
+
+<details>
+<summary>Build a release bundle</summary>
+
+From `native-android/` run `.\gradlew.bat :app:bundleRelease`. Check the application ID and signing of `app/build/outputs/bundle/release/app-release.aab` before distribution. A successful debug install does not verify release signing.
+
+</details>
+
+[EachRoot](https://github.com/eachroot) · [KinPage website](https://kinpage.eachroot.org/) · [Report an issue](https://github.com/eachroot/kinpage-mobile/issues) · [MIT license](LICENSE)
