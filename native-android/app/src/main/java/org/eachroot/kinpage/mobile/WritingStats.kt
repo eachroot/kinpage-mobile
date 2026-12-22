@@ -129,7 +129,7 @@ internal fun computeWritingStats(
             id = BadgeId.ThreeDayStreak,
             titleZh = "连写三日",
             titleEn = "3-Day Streak",
-            descZh = "连续 3 天保持写作记录",
+            descZh = "连续写作 3 天",
             descEn = "Write for 3 consecutive days",
             progress = (currentStreak / 3f).coerceIn(0f, 1f),
             progressTextZh = "${currentStreak.coerceAtMost(3)}/3 天",

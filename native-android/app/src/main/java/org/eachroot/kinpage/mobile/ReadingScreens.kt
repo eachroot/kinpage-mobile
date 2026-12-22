@@ -344,7 +344,7 @@ internal fun SubscriptionsScreen(model: WorkspaceModel, back: () -> Unit, add: (
     removing?.let { source ->
         ConfirmDialog(
             wording("移除此订阅？", "Remove this subscription?"),
-            wording("此订阅的缓存文章和收藏会从本机移除。", "This removes cached articles and saved items for this subscription."),
+            wording("移除订阅后，本机中该订阅的文章缓存和收藏记录也会被删除。", "This removes cached articles and saved items for this subscription."),
             wording("移除", "Remove"), { removing = null },
         ) {
             removing = null
@@ -362,7 +362,7 @@ internal fun AddFeedScreen(model: WorkspaceModel, back: () -> Unit) {
     PaperPage {
         KinCard(contentPadding = PaddingValues(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(wording("站点或源地址", "Website or Feed URL"), style = MaterialTheme.typography.titleMedium)
+                Text(wording("网站或订阅源地址", "Website or Feed URL"), style = MaterialTheme.typography.titleMedium)
                 Muted(wording("输入 HTTPS 站点或 RSS、Atom、JSON Feed 地址。", "Enter an HTTPS website or RSS, Atom or JSON Feed URL."))
                 OutlinedTextField(
                     value = url,

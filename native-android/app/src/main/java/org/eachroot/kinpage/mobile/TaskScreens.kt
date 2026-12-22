@@ -65,7 +65,7 @@ internal fun TasksScreen(model: WorkspaceModel, back: () -> Unit, desktops: () -
         if (rows.isEmpty() && !model.refreshing) item {
             EmptyPanel(
                 title = wording("还没有发布任务", "No Publish Tasks"),
-                body = wording("从桌面或手机发起的发布会显示在这里。", "Publications from the desktop or phone appear here."),
+                body = wording("在电脑或手机上发起的发布任务都会显示在这里。", "Publications from the desktop or phone appear here."),
                 icon = Icons.AutoMirrored.Filled.List,
             )
         } else if (rows.isNotEmpty()) {
@@ -147,7 +147,7 @@ internal fun ColumnScope.TaskScreen(
         else PaperPage {
             EmptyPanel(
                 title = wording("找不到这条任务", "This Task Is Unavailable"),
-                body = wording("任务可能已被清理或属于其他桌面。", "The task may have been cleared or belongs to another desktop."),
+                body = wording("这项任务可能已被清除，也可能是在另一台电脑上创建的。", "The task may have been cleared or belongs to another desktop."),
             )
         }
         return

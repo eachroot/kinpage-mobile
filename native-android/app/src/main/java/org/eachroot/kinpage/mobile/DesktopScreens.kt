@@ -69,7 +69,7 @@ internal fun DesktopScreen(model: WorkspaceModel, back: () -> Unit, pair: () -> 
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Icon(Icons.Default.Add, null, Modifier.size(18.dp))
-                Text(wording("配对桌面", "Pair Desktop"), Modifier.padding(start = 6.dp))
+                Text(wording("与电脑配对", "Pair Desktop"), Modifier.padding(start = 6.dp))
             }
             FilledTonalButton(
                 onClick = direct,
@@ -93,7 +93,7 @@ internal fun DesktopScreen(model: WorkspaceModel, back: () -> Unit, pair: () -> 
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Section(wording("已配对的桌面", "Paired Desktops"))
+                Section(wording("已配对的电脑", "Paired Desktops"))
                 KinCard(contentPadding = PaddingValues(0.dp)) {
                     model.devices.list.forEachIndexed { index, device ->
                         val active = device.identity == model.activeDevice?.identity
@@ -193,7 +193,7 @@ internal fun PairScreen(model: WorkspaceModel, externalOffer: PairingOffer?, bac
         }
     }
 
-    PageHeader(wording("配对桌面", "Pair Desktop"), back)
+    PageHeader(wording("与电脑配对", "Pair Desktop"), back)
     PaperPage(spacing = 14.dp) {
         val selected = offer
         if (selected == null) {
@@ -291,7 +291,7 @@ internal fun PairScreen(model: WorkspaceModel, externalOffer: PairingOffer?, bac
                         enabled = !model.connecting,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(wording("更换另一个配对码", "Use Another Code"))
+                        Text(wording("换一个配对码", "Use Another Code"))
                     }
                 }
             }
@@ -312,7 +312,7 @@ internal fun DirectScreen(model: WorkspaceModel, back: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Muted(
                     wording(
-                        "使用转发桌面本地 API 的可信 HTTPS 地址，以及桌面端设置的用户名和口令。",
+                        "请输入可信的 HTTPS 地址，确保该地址能将请求转发到电脑上的本地 API。再输入你在电脑上设置的用户名和口令。",
                         "Use the trusted HTTPS address forwarding to the desktop’s local API, and its configured username and password.",
                     ),
                 )

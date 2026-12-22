@@ -256,7 +256,7 @@ internal fun WritingHome(
                                 icon = Icons.AutoMirrored.Filled.List,
                             ) else EmptyPanel(
                                 title = wording("还没有草稿", "No drafts yet"),
-                                body = wording("点击右下角 + 或在月历空白处补写一篇新草稿。", "Tap + below or any empty calendar day to start writing."),
+                                body = wording("点按右下角的「+」新建草稿，或点按月历中空白的日期补写。", "Tap + below or any empty calendar day to start writing."),
                                 icon = Icons.Outlined.Edit,
                             )
                         }
@@ -491,7 +491,7 @@ private fun SwipeableHeroCard(
                     )
                 } else {
                     Text(
-                        wording("左右滑翻篇", "Swipe"),
+                        wording("左右滑动切换", "Swipe"),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.78f),
                     )
@@ -604,7 +604,7 @@ private fun HeroCalendarSlide(stats: WritingStats, onFillGap: () -> Unit) {
                 color = Color.White,
             )
             Text(
-                wording("点空格直接补写", "Tap empty day to write"),
+                wording("点按空白日期补写", "Tap empty day to write"),
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.82f),
             )
@@ -1165,7 +1165,7 @@ internal fun ColumnScope.DraftScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        wording("本机保存未成功", "Local save failed"),
+                        wording("保存到本机失败", "Local save failed"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onErrorContainer,
                     )
@@ -1190,7 +1190,7 @@ internal fun ColumnScope.DraftScreen(
                 )
                 KinDivider(Modifier.padding(vertical = 10.dp))
                 DraftField(
-                    label = wording("正文 Markdown", "Body Markdown"),
+                    label = wording("正文（Markdown）", "Body Markdown"),
                     placeholder = wording("开始写作（支持 Markdown）…", "Start writing (Markdown supported)…"),
                     value = bodyInput.withDraftText(draft.content),
                     onChange = {
@@ -1452,7 +1452,7 @@ internal fun ColumnScope.TargetScreen(
                     ?: wording("配对后即可选择发布站点。", "Pair to choose a site."),
                 action = {
                     Button(onClick = desktops, shape = RoundedCornerShape(12.dp)) {
-                        Text(wording("前往桌面连接", "Desktop Connection"))
+                        Text(wording("连接电脑", "Desktop Connection"))
                     }
                 },
             )
@@ -1460,7 +1460,7 @@ internal fun ColumnScope.TargetScreen(
             EmptyPanel(
                 title = wording("没有可选的发布站点", "No publishing sites available"),
                 body = if (space == null) wording("桌面在线后会同步可用站点。", "Sites will appear when the desktop is online.")
-                else wording("请在桌面版邻页为站点配置发布。", "Configure publishing for a site in KinPage on the desktop."),
+                else wording("请在桌面版邻页中设置站点的发布方式。", "Configure publishing for a site in KinPage on the desktop."),
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
