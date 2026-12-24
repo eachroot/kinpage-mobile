@@ -69,9 +69,13 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         private set
     private var localPublications by mutableStateOf(emptyList<Publication>())
     private var desktopTasks by mutableStateOf(emptyList<PublishTask>())
+    var desktopArticles by mutableStateOf(emptyList<DesktopArticle>())
+        private set
     var entries by mutableStateOf(emptyList<SavedEntry>())
         private set
     var sources by mutableStateOf(emptyList<Subscription>())
+        private set
+    var unreadBySource by mutableStateOf(emptyMap<String, Int>())
         private set
     var entry by mutableStateOf<SavedEntry?>(null)
         private set
@@ -121,6 +125,22 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         edit {
             try {
                 val created = withContext(Dispatchers.IO) { app.store.createDraft(copy) }
+                draftSaveFailed = false
+                draft = created
+                loadWriting()
+                opened(created.id)
+            } finally {
+                creatingDraft = false
+            }
+        }
+    }
+
+    fun createDraftWithText(title: String, body: String, opened: (String) -> Unit) {
+        if (creatingDraft) return
+        creatingDraft = true
+        edit {
+            try {
+                val created = withContext(Dispatchers.IO) { app.store.createDraftWithText(title, body) }
                 draftSaveFailed = false
                 draft = created
                 loadWriting()
@@ -289,12 +309,16 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
             val space = identity?.let(app.store::workspace)
                 ?.takeIf { device !is DesktopConnection.Relay || it.desktopId == device.desktopId }
             val tasks = if (identity != null && space != null) app.store.tasks(identity, space.desktopId) else emptyList()
-            Triple(devices, space, tasks)
+            val articles = if (identity != null && space != null && space.supportsArticles) {
+                app.store.desktopArticles(identity, space.desktopId)
+            } else emptyList()
+            Pair(Triple(devices, space, tasks), articles)
         }
-        devices = state.first
-        workspace = state.second
-        desktopTasks = state.third
-        presence = if (state.first.active != null && !phoneConnected) Presence.PhoneOffline else Presence.Unknown
+        devices = state.first.first
+        workspace = state.first.second
+        desktopTasks = state.first.third
+        desktopArticles = state.second
+        presence = if (state.first.first.active != null && !phoneConnected) Presence.PhoneOffline else Presence.Unknown
         connectionIssue = null
     }
 
@@ -358,7 +382,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
     private suspend fun refreshPublications(chosen: DesktopConnection, workspace: Workspace, open: RemoteSelection?) {
         val cached = withContext(Dispatchers.IO) {
             val local = app.store.publications().filter { it.identity == chosen.identity && it.desktopId == workspace.desktopId }
-            if (activeDevice !== chosen) return@withContext emptyList()
+            if (activeDevice !== chosen) return@withContext emptyList<PublishTask>() to emptyList<DesktopArticle>()
             local.filter { it.task == null && it.blocked == null }.take(2).forEach {
                 app.schedule(it.draftId)
                 try {
@@ -370,11 +394,27 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
             val tasks = app.desktop.tasks(chosen, workspace.desktopId)
             app.store.cacheTasks(chosen.identity, workspace.desktopId, tasks)
             val indexed = tasks.associateBy(PublishTask::id)
-            local.forEach { item -> item.task?.let { indexed[it.id] }?.let { app.store.rememberPublication(item, it) } }
-            app.store.tasks(chosen.identity, workspace.desktopId)
+            local.forEach { item ->
+                item.task?.let { indexed[it.id] }?.let { latest ->
+                    val prevFinished = item.task.status.finished
+                    app.store.rememberPublication(item, latest)
+                    if (!prevFinished && latest.status.finished) app.notifier.notifyTask(latest)
+                }
+            }
+            val syncedArticles = if (workspace.supportsArticles) {
+                runCatching {
+                    val fresh = app.desktop.articles(chosen, workspace.desktopId)
+                    app.store.replaceDesktopArticles(chosen.identity, workspace.desktopId, fresh)
+                    fresh
+                }.getOrElse {
+                    app.store.desktopArticles(chosen.identity, workspace.desktopId)
+                }
+            } else emptyList()
+            app.store.tasks(chosen.identity, workspace.desktopId) to syncedArticles
         }
         if (activeDevice !== chosen) return
-        desktopTasks = cached
+        desktopTasks = cached.first
+        desktopArticles = cached.second
         loadWriting()
         if (open?.identity == chosen.identity && open.desktopId == workspace.desktopId) {
             val detail = withContext(Dispatchers.IO) { app.desktop.task(chosen, open.desktopId, open.taskId) }
@@ -453,13 +493,40 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         done()
     }
 
+    fun markAllRead() = readAction {
+        val source = readingSource
+        withContext(Dispatchers.IO) { app.store.markAllRead(source) }
+        loadReading()
+    }
+
+    fun importOpml(xml: String, done: (Int, Int) -> Unit) = feedAction {
+        val urls = parseOpmlFeedUrls(xml)
+        var imported = 0
+        var failed = 0
+        withContext(Dispatchers.IO) {
+            for (url in urls) {
+                try {
+                    app.store.saveFeed(app.feeds.load(url, discover = false), null)
+                    imported++
+                } catch (_: Exception) {
+                    failed++
+                }
+            }
+        }
+        loadReading()
+        done(imported, failed)
+    }
+
     private suspend fun loadReading() {
         val filter = readingFilter
         val source = readingSource
-        val result = withContext(Dispatchers.IO) { app.store.subscriptions() to app.store.entries(filter, source) }
+        val result = withContext(Dispatchers.IO) {
+            Triple(app.store.subscriptions(), app.store.entries(filter, source), app.store.unreadCounts())
+        }
         if (filter == readingFilter && source == readingSource) {
             sources = result.first
             entries = result.second
+            unreadBySource = result.third
         }
     }
 

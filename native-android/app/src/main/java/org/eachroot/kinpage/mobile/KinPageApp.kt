@@ -20,6 +20,8 @@ import java.util.concurrent.TimeUnit
 internal class KinPageApp : Application() {
     val store by lazy { LocalStore(this) }
     val vault by lazy { DeviceVault(this) }
+    val prefs by lazy { AppPreferences(this) }
+    val notifier by lazy { PublishNotifier(this) }
     val desktop = DesktopClient()
     val feeds = FeedReader()
     private val dispatch = Mutex()
@@ -50,6 +52,7 @@ internal class KinPageApp : Application() {
                 val task = if (local.task == null) desktop.submit(connection, local)
                     else desktop.task(connection, local.desktopId, local.task.id)
                 store.rememberPublication(local, task)
+                if (task.status.finished) notifier.notifyTask(task)
             } catch (error: KinPageError) {
                 if (local.task == null && error.issue in terminalAdmissionIssues) {
                     store.blockPublication(local.operationId, error.issue)

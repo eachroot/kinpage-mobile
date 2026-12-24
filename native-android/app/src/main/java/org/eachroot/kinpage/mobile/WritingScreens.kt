@@ -26,8 +26,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +75,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -84,6 +91,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -98,6 +106,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
@@ -130,13 +139,13 @@ import kotlin.math.roundToInt
 
 private val SheetEase = CubicBezierEasing(0.32f, 0.86f, 0.28f, 1f)
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun WritingHome(
     model: WorkspaceModel,
     edit: (String) -> Unit,
     desktops: () -> Unit,
-    tasks: () -> Unit,
+    settings: () -> Unit,
     sheetOpen: Boolean,
     onSheetChange: (Boolean) -> Unit,
 ) {
@@ -144,15 +153,58 @@ internal fun WritingHome(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var published by rememberSaveable { mutableStateOf(false) }
+    var selectedSite by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var deletingDraft by remember { mutableStateOf<Draft?>(null) }
     var heroPage by rememberSaveable { mutableIntStateOf(0) }
     var edgeHint by remember { mutableStateOf<String?>(null) }
-    val drafts = model.drafts.filter { (it.publishedAt != null) == published }
-    val stats = remember(model.drafts) { computeWritingStats(model.drafts) }
-    val activeTaskCount = model.taskRows.count { row ->
-        val status = row.task?.status
-        row.local?.blocked != null || status == TaskStatus.failed ||
-            (status != null && !status.finished) || (row.local != null && status == null)
+
+    val phoneDrafts = model.drafts.filter { it.publishedAt == null }
+    val phonePublished = model.drafts.filter { it.publishedAt != null }
+    val authoritativeDesktop = model.workspace?.supportsArticles == true
+    val desktopLiveArticles = if (authoritativeDesktop) model.desktopArticles else emptyList()
+    val desktopPublished = desktopLiveArticles.filter { it.status == DesktopArticleStatus.published }
+    val desktopDrafts = desktopLiveArticles.filter { it.status == DesktopArticleStatus.draft }
+    val desktopLiveIds = remember(desktopLiveArticles) { desktopLiveArticles.map(DesktopArticle::articleId).toSet() }
+    val activePhonePublished = remember(phonePublished, authoritativeDesktop, desktopLiveIds) {
+        if (!authoritativeDesktop) phonePublished
+        else phonePublished.filter { uuid(it.id) in desktopLiveIds }
     }
+    val publishedSites = remember(activePhonePublished, desktopPublished) {
+        (activePhonePublished.mapNotNull { it.siteName?.takeIf(String::isNotBlank) } +
+            desktopPublished.mapNotNull { it.siteName.takeIf(String::isNotBlank) })
+            .distinct()
+    }
+    val activeSite = selectedSite?.takeIf { it in publishedSites }
+    val query = searchQuery.trim()
+    val drafts = if (query.isEmpty()) phoneDrafts else phoneDrafts.filter { d ->
+        d.title.contains(query, ignoreCase = true) || d.preview.contains(query, ignoreCase = true)
+    }
+    val visibleDesktopDrafts = remember(desktopDrafts, phoneDrafts, query) {
+        val localIds = phoneDrafts.mapNotNull { uuid(it.id) }.toSet()
+        desktopDrafts.filter { it.articleId !in localIds }.filter { item ->
+            query.isEmpty() ||
+                item.title.contains(query, ignoreCase = true) ||
+                item.preview.contains(query, ignoreCase = true) ||
+                item.siteName.contains(query, ignoreCase = true)
+        }
+    }
+    val publishedItems: List<PublishedFeedItem> = remember(activePhonePublished, desktopPublished, activeSite, query) {
+        val localItems = activePhonePublished.map { PublishedFeedItem.PhoneDraft(it) }
+        val localIds = activePhonePublished.mapNotNull { uuid(it.id) }.toSet()
+        val remoteItems = desktopPublished.filter { it.articleId !in localIds }.map { PublishedFeedItem.DesktopArticleItem(it) }
+        (localItems + remoteItems)
+            .sortedByDescending { it.updatedAt }
+            .filter { item ->
+                (activeSite == null || item.siteName == activeSite) &&
+                    (query.isEmpty() ||
+                        item.title.contains(query, ignoreCase = true) ||
+                        item.preview.contains(query, ignoreCase = true) ||
+                        item.siteName.contains(query, ignoreCase = true))
+            }
+    }
+    val heroDisplayCount = if (published) publishedItems.size else drafts.size + visibleDesktopDrafts.size
+    val stats = remember(model.drafts) { computeWritingStats(model.drafts) }
 
     LaunchedEffect(edgeHint) {
         if (edgeHint != null) {
@@ -162,17 +214,8 @@ internal fun WritingHome(
     }
 
     PageHeader(wording("写作台", "Writing")) {
-        TextButton(
-            onClick = tasks,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            Text(
-                if (activeTaskCount > 0) wording("发布任务 ($activeTaskCount)", "Tasks ($activeTaskCount)")
-                else wording("发布任务", "Tasks"),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = colors.primary,
-            )
+        IconButton(onClick = settings) {
+            Icon(Icons.Outlined.Settings, wording("设置", "Settings"), tint = colors.primary)
         }
     }
 
@@ -197,8 +240,9 @@ internal fun WritingHome(
                         SwipeableHeroCard(
                             page = heroPage,
                             published = published,
-                            draftsCount = drafts.size,
+                            draftsCount = heroDisplayCount,
                             stats = stats,
+                            daily = model.workspace?.daily,
                             collapseFraction = collapseFraction,
                             edgeHint = edgeHint,
                             onPageChange = { heroPage = it },
@@ -243,22 +287,165 @@ internal fun WritingHome(
                             selected = published,
                             onSelect = { published = it },
                         )
+                        if (published && publishedSites.isNotEmpty()) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SiteFilterChip(
+                                    label = wording("全部站点", "All Sites"),
+                                    selected = activeSite == null,
+                                    onClick = { selectedSite = null },
+                                )
+                                publishedSites.forEach { site ->
+                                    SiteFilterChip(
+                                        label = site,
+                                        selected = activeSite == site,
+                                        onClick = { selectedSite = if (activeSite == site) null else site },
+                                    )
+                                }
+                            }
+                        }
+                        if ((!published && (phoneDrafts.isNotEmpty() || visibleDesktopDrafts.isNotEmpty())) ||
+                            (published && (activePhonePublished.isNotEmpty() || desktopPublished.isNotEmpty())) ||
+                            searchQuery.isNotEmpty()
+                        ) {
+                            SearchField(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
+                                placeholder = if (published) wording("搜索已发布文章或站点…", "Search published articles…")
+                                else wording("搜索标题或正文…", "Search drafts…"),
+                            )
+                        }
                         DesktopConnectionRow(model, desktops)
                     }
                 }
 
-                if (drafts.isEmpty()) {
+                val isListEmpty = if (published) publishedItems.isEmpty() else (drafts.isEmpty() && visibleDesktopDrafts.isEmpty())
+                if (isListEmpty) {
                     item(key = "empty") {
                         Box(Modifier.padding(horizontal = 16.dp)) {
                             if (published) EmptyPanel(
                                 title = wording("还没有发布记录", "No published articles"),
-                                body = wording("从这台手机发布的文章会显示在这里。", "Articles published from this phone appear here."),
+                                body = wording("从手机或已连接桌面发布的文章都会汇总在这里。", "Articles published from this phone or your paired desktop appear here."),
                                 icon = Icons.AutoMirrored.Filled.List,
                             ) else EmptyPanel(
                                 title = wording("还没有草稿", "No drafts yet"),
                                 body = wording("点按右下角的「+」新建草稿，或点按月历中空白的日期补写。", "Tap + below or any empty calendar day to start writing."),
                                 icon = Icons.Outlined.Edit,
                             )
+                        }
+                    }
+                } else if (published) {
+                    item(key = "published-list") {
+                        Column(
+                            Modifier.padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    activeSite ?: wording("已发布文章", "PUBLISHED"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                Text(
+                                    wording("${publishedItems.size} 篇", "${publishedItems.size}"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            KinCard(contentPadding = PaddingValues(0.dp)) {
+                                publishedItems.forEachIndexed { index, item ->
+                                    val dateFlags = if (DateUtils.isToday(item.updatedAt)) DateUtils.FORMAT_SHOW_TIME
+                                        else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+                                    val timeLabel = DateUtils.formatDateTime(context, item.updatedAt, dateFlags)
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable(role = Role.Button) {
+                                                when (item) {
+                                                    is PublishedFeedItem.PhoneDraft -> edit(item.draft.id)
+                                                    is PublishedFeedItem.DesktopArticleItem -> {
+                                                        item.article.articleUrl?.let(context::openPage)
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    item.title.ifBlank { wording("无标题文章", "Untitled article") },
+                                                    Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = colors.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    timeLabel,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
+                                            if (item.preview.isNotBlank()) {
+                                                Text(
+                                                    item.preview.replace("\n", " ").trim(),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = colors.onSurfaceVariant,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                )
+                                            }
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (item.siteName.isNotBlank()) {
+                                                    StatusMark(item.siteName, positive = true)
+                                                }
+                                                StatusMark(
+                                                    if (item is PublishedFeedItem.DesktopArticleItem) wording("桌面发布", "Desktop")
+                                                    else wording("手机发布", "Phone"),
+                                                )
+                                                if (item is PublishedFeedItem.DesktopArticleItem && item.article.articleUrl != null) {
+                                                    val url = item.article.articleUrl
+                                                    Text(
+                                                        wording("打开原文 ›", "Open ›"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = colors.primary,
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .clickable(role = Role.Button) { context.openPage(url) }
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            null,
+                                            Modifier.size(18.dp),
+                                            tint = colors.outline,
+                                        )
+                                    }
+                                    if (index < publishedItems.lastIndex) KinDivider(insetStart = 16.dp)
+                                }
+                            }
                         }
                     }
                 } else {
@@ -290,25 +477,138 @@ internal fun WritingHome(
                                     val timeLabel = DateUtils.formatDateTime(context, draft.updatedAt, dateFlags)
                                     val charCount = maxOf(draft.charCount, draft.content.trim().length)
                                     val hasPhoto = draft.hasPhoto || draft.photo != null
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable(role = Role.Button, onClick = { edit(draft.id) })
-                                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val canSwipeDelete = !draft.locked &&
+                                        model.task(draft.id)?.let { it.task != null || it.local?.blocked != null } != false
+                                    val rowContent: @Composable () -> Unit = {
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .background(colors.surfaceContainerLow)
+                                                .clickable(role = Role.Button, onClick = { edit(draft.id) })
+                                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        draft.title.ifBlank { wording("无标题草稿", "Untitled draft") },
+                                                        Modifier.weight(1f),
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = if (draft.title.isBlank()) colors.onSurfaceVariant else colors.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        timeLabel,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = colors.onSurfaceVariant,
+                                                    )
+                                                }
+                                                if (draft.preview.isNotBlank()) {
+                                                    Text(
+                                                        draft.preview.replace("\n", " ").trim(),
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        color = colors.onSurfaceVariant,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                    )
+                                                }
+                                                val metaParts = buildList {
+                                                    if (published) draft.siteName?.let(::add)
+                                                    if (hasPhoto) add(wording("含配图", "Photo"))
+                                                    if (charCount > 0) add(wording("$charCount 字", if (charCount == 1) "1 char" else "$charCount chars"))
+                                                }
+                                                if (metaParts.isNotEmpty()) {
+                                                    Text(
+                                                        metaParts.joinToString(" · "),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (published && draft.siteName != null) colors.primary else colors.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                null,
+                                                Modifier.size(18.dp),
+                                                tint = colors.outline,
+                                            )
+                                        }
+                                    }
+                                    if (canSwipeDelete) {
+                                        val swipeState = rememberSwipeToDismissBoxState(
+                                            confirmValueChange = { value ->
+                                                if (value == SwipeToDismissBoxValue.EndToStart) {
+                                                    deletingDraft = draft
+                                                }
+                                                false
+                                            },
+                                        )
+                                        SwipeToDismissBox(
+                                            state = swipeState,
+                                            enableDismissFromStartToEnd = false,
+                                            backgroundContent = {
+                                                Box(
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .background(colors.error)
+                                                        .padding(horizontal = 20.dp),
+                                                    contentAlignment = Alignment.CenterEnd,
+                                                ) {
+                                                    Icon(Icons.Default.Delete, wording("删除", "Delete"), tint = Color.White)
+                                                }
+                                            },
+                                            content = { rowContent() },
+                                        )
+                                    } else {
+                                        rowContent()
+                                    }
+                                    if (index < drafts.lastIndex) KinDivider(insetStart = 16.dp)
+                                }
+                            }
+                            if (visibleDesktopDrafts.isNotEmpty()) {
+                                Spacer(Modifier.height(14.dp))
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        wording("桌面草稿", "DESKTOP DRAFTS"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        wording("${visibleDesktopDrafts.size} 篇", "${visibleDesktopDrafts.size}"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                                KinCard(contentPadding = PaddingValues(0.dp)) {
+                                    visibleDesktopDrafts.forEachIndexed { index, item ->
+                                        val dateFlags = if (DateUtils.isToday(item.updatedAt)) DateUtils.FORMAT_SHOW_TIME
+                                            else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+                                        val timeLabel = DateUtils.formatDateTime(context, item.updatedAt, dateFlags)
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
                                             Row(
                                                 Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Text(
-                                                    draft.title.ifBlank { wording("无标题草稿", "Untitled draft") },
+                                                    item.title.ifBlank { wording("无标题草稿", "Untitled draft") },
                                                     Modifier.weight(1f),
                                                     style = MaterialTheme.typography.titleMedium,
-                                                    color = if (draft.title.isBlank()) colors.onSurfaceVariant else colors.onSurface,
+                                                    color = colors.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -318,38 +618,22 @@ internal fun WritingHome(
                                                     color = colors.onSurfaceVariant,
                                                 )
                                             }
-                                            if (draft.preview.isNotBlank()) {
+                                            if (item.preview.isNotBlank()) {
                                                 Text(
-                                                    draft.preview.replace("\n", " ").trim(),
+                                                    item.preview.replace("\n", " ").trim(),
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                     color = colors.onSurfaceVariant,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                 )
                                             }
-                                            val metaParts = buildList {
-                                                if (published) draft.siteName?.let(::add)
-                                                if (hasPhoto) add(wording("含配图", "Photo"))
-                                                if (charCount > 0) add(wording("$charCount 字", if (charCount == 1) "1 char" else "$charCount chars"))
-                                            }
-                                            if (metaParts.isNotEmpty()) {
-                                                Text(
-                                                    metaParts.joinToString(" · "),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (published && draft.siteName != null) colors.primary else colors.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                if (item.siteName.isNotBlank()) StatusMark(item.siteName, positive = true)
+                                                StatusMark(wording("桌面草稿", "Desktop draft"))
                                             }
                                         }
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            null,
-                                            Modifier.size(18.dp),
-                                            tint = colors.outline,
-                                        )
+                                        if (index < visibleDesktopDrafts.lastIndex) KinDivider(insetStart = 16.dp)
                                     }
-                                    if (index < drafts.lastIndex) KinDivider(insetStart = 16.dp)
                                 }
                             }
                         }
@@ -374,6 +658,60 @@ internal fun WritingHome(
                 },
             )
         }
+        deletingDraft?.let { target ->
+            ConfirmDialog(
+                wording("移除这篇草稿？", "Remove this draft?"),
+                wording("草稿将从这台手机移除，无法恢复。", "This draft will be removed from this phone."),
+                wording("移除", "Remove"),
+                { deletingDraft = null },
+            ) {
+                val targetId = target.id
+                deletingDraft = null
+                model.deleteDraft(targetId) {}
+            }
+        }
+    }
+}
+
+private sealed interface PublishedFeedItem {
+    val title: String
+    val preview: String
+    val siteName: String
+    val updatedAt: Long
+
+    data class PhoneDraft(val draft: Draft) : PublishedFeedItem {
+        override val title: String get() = draft.title
+        override val preview: String get() = draft.preview
+        override val siteName: String get() = draft.siteName.orEmpty()
+        override val updatedAt: Long get() = draft.publishedAt ?: draft.updatedAt
+    }
+
+    data class DesktopArticleItem(val article: DesktopArticle) : PublishedFeedItem {
+        override val title: String get() = article.title
+        override val preview: String get() = article.preview
+        override val siteName: String get() = article.siteName
+        override val updatedAt: Long get() = article.publishedAt ?: article.updatedAt
+    }
+}
+
+@Composable
+private fun SiteFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(role = Role.Tab, onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) colors.primary else colors.surfaceContainerLow,
+        border = if (selected) null else BorderStroke(0.5.dp, colors.outlineVariant),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) colors.onPrimary else colors.onSurface,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }
 
@@ -383,6 +721,7 @@ private fun SwipeableHeroCard(
     published: Boolean,
     draftsCount: Int,
     stats: WritingStats,
+    daily: DailyDesk?,
     collapseFraction: Float,
     edgeHint: String?,
     onPageChange: (Int) -> Unit,
@@ -391,11 +730,12 @@ private fun SwipeableHeroCard(
     onOpenBadges: () -> Unit,
 ) {
     val wording = language()
-    val dark = isSystemInDarkTheme()
+    val dark = isKinPageDark()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val thresholdPx = with(density) { 44.dp.toPx() }
     val dragX = remember { Animatable(0f) }
+    val dailyBitmap by rememberDailyBackdropBitmap(daily?.imageUrl)
 
     Box(
         Modifier
@@ -437,13 +777,42 @@ private fun SwipeableHeroCard(
                 )
             },
     ) {
-        // Illustrated vector scene backdrop with scroll parallax
-        HeroSceneArtwork(
-            page = page,
-            dark = dark,
-            parallax = collapseFraction,
-            modifier = Modifier.matchParentSize(),
-        )
+        // Illustrated vector scene backdrop (or synced Cloudflare R2 daily photo on Overview slide)
+        val photo = if (page == 0) dailyBitmap else null
+        if (photo != null) {
+            Image(
+                bitmap = photo,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        translationY = collapseFraction * 18f
+                        scaleX = 1.04f
+                        scaleY = 1.04f
+                    },
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.42f),
+                                Color.Black.copy(alpha = 0.28f),
+                                Color.Black.copy(alpha = 0.62f),
+                            ),
+                        ),
+                    ),
+            )
+        } else {
+            HeroSceneArtwork(
+                page = page,
+                dark = dark,
+                parallax = collapseFraction,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
 
         Column(
             Modifier
@@ -504,8 +873,8 @@ private fun SwipeableHeroCard(
                 label = "hero slide",
             ) { activePage ->
                 when (activePage) {
-                    0 -> HeroOverviewSlide(published, draftsCount, stats, onOpenBadges)
-                    1 -> HeroCalendarSlide(stats, onFillGap)
+                    0 -> HeroOverviewSlide(published, draftsCount, stats, daily, onOpenBadges)
+                    1 -> HeroCalendarSlide(stats, daily, onFillGap)
                     else -> HeroBadgesSlide(stats, onOpenBadges)
                 }
             }
@@ -518,18 +887,24 @@ private fun HeroOverviewSlide(
     published: Boolean,
     draftsCount: Int,
     stats: WritingStats,
+    daily: DailyDesk?,
     onOpenBadges: () -> Unit,
 ) {
     val wording = language()
     val unlockedBadges = remember(stats.badges) { stats.badges.filter { it.unlocked }.take(3) }
     val pillInteraction = remember { MutableInteractionSource() }
+    val calendarLabel = daily?.calendarText?.takeIf { it.isNotBlank() }
+        ?: wording("今日写作状态", "TODAY'S STUDIO")
+    val dailyQuote = daily?.quote?.takeIf { it.isNotBlank() }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            wording("今日写作状态", "TODAY'S STUDIO"),
+            calendarLabel,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.86f),
-            letterSpacing = 0.8.sp,
+            color = Color.White.copy(alpha = 0.88f),
+            letterSpacing = 0.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         // #2 LINKED HEADLINE — masked clip-slot vertical rolling typography (0.7s)
         Box(Modifier.fillMaxWidth().clipToBounds()) {
@@ -550,6 +925,15 @@ private fun HeroOverviewSlide(
                     color = Color.White,
                 )
             }
+        }
+        if (dailyQuote != null) {
+            Text(
+                dailyQuote,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.92f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Row(
             Modifier
@@ -586,7 +970,7 @@ private fun HeroOverviewSlide(
 }
 
 @Composable
-private fun HeroCalendarSlide(stats: WritingStats, onFillGap: () -> Unit) {
+private fun HeroCalendarSlide(stats: WritingStats, daily: DailyDesk?, onFillGap: () -> Unit) {
     val wording = language()
     val weekdays = if (wording.chinese) listOf("一", "二", "三", "四", "五", "六", "日")
         else listOf("M", "T", "W", "T", "F", "S", "S")
@@ -599,9 +983,12 @@ private fun HeroCalendarSlide(stats: WritingStats, onFillGap: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                wording("近 5 周写作日历", "5-Week Writing Calendar"),
+                daily?.calendarText?.takeIf { it.isNotBlank() } ?: wording("近 5 周写作日历", "5-Week Writing Calendar"),
                 style = MaterialTheme.typography.titleSmall,
                 color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
             Text(
                 wording("点按空白日期补写", "Tap empty day to write"),
@@ -1074,6 +1461,8 @@ internal fun ColumnScope.DraftScreen(
     val draft = model.draft?.takeIf { it.id == id }
     var titleInput by remember(id) { mutableStateOf(TextFieldValue(draft?.title.orEmpty())) }
     var bodyInput by remember(id) { mutableStateOf(TextFieldValue(draft?.content.orEmpty())) }
+    val history = remember(id) { TextHistory(draft?.content.orEmpty()) }
+    var historyTick by remember(id) { mutableIntStateOf(0) }
     var preview by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
@@ -1195,7 +1584,11 @@ internal fun ColumnScope.DraftScreen(
                     value = bodyInput.withDraftText(draft.content),
                     onChange = {
                         bodyInput = it
-                        if (it.text != draft.content) model.changeDraft(id, content = it.text)
+                        if (it.text != draft.content) {
+                            history.record(it.text)
+                            historyTick++
+                            model.changeDraft(id, content = it.text)
+                        }
                     },
                     modifier = Modifier.focusRequester(bodyFocus),
                 )
@@ -1233,6 +1626,40 @@ internal fun ColumnScope.DraftScreen(
     if (!draft.locked) {
         BottomActions {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (editable && !preview) {
+                    // Markdown quick-format toolbar + Undo / Redo
+                    key(historyTick) {
+                        MarkdownFormatToolbar(
+                            canUndo = history.canUndo,
+                            canRedo = history.canRedo,
+                            onUndo = {
+                                history.undo()?.let { restored ->
+                                    bodyInput = TextFieldValue(restored, androidx.compose.ui.text.TextRange(restored.length))
+                                    historyTick++
+                                    model.changeDraft(id, content = restored)
+                                }
+                            },
+                            onRedo = {
+                                history.redo()?.let { restored ->
+                                    bodyInput = TextFieldValue(restored, androidx.compose.ui.text.TextRange(restored.length))
+                                    historyTick++
+                                    model.changeDraft(id, content = restored)
+                                }
+                            },
+                            onTool = { tool ->
+                                val current = bodyInput.withDraftText(draft.content)
+                                val next = applyMarkdownTool(current, tool)
+                                bodyInput = next
+                                if (next.text != draft.content) {
+                                    history.record(next.text)
+                                    historyTick++
+                                    model.changeDraft(id, content = next.text)
+                                }
+                                bodyFocus.requestFocus()
+                            },
+                        )
+                    }
+                }
                 if (editable && !preview && !imeVisible && draft.photo != null) {
                     DraftAttachment(draft.photo, !model.loadingPhoto) { model.pickPhoto(id, null) }
                 }
@@ -1278,14 +1705,25 @@ internal fun ColumnScope.DraftScreen(
                 }
             }
         }
-    } else if (model.task(id) != null) {
+    } else {
         BottomActions {
-            FilledTonalButton(
-                onClick = task,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(wording("查看发布任务", "View Publish Task"))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (model.task(id) != null) {
+                    FilledTonalButton(
+                        onClick = task,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(wording("查看发布任务", "View Task"))
+                    }
+                }
+                Button(
+                    onClick = { model.createDraft(draft, edit) },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(wording("基于此文修订", "Revise Copy"))
+                }
             }
         }
     }
@@ -1298,6 +1736,63 @@ internal fun ColumnScope.DraftScreen(
     ) {
         remove = false
         model.deleteDraft(id, back)
+    }
+}
+
+@Composable
+private fun MarkdownFormatToolbar(
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onTool: (MarkdownTool) -> Unit,
+) {
+    val wording = language()
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FormatChip("↶", enabled = canUndo, onClick = onUndo)
+        FormatChip("↷", enabled = canRedo, onClick = onRedo)
+        Box(Modifier.width(1.dp).height(18.dp).background(colors.outlineVariant))
+        FormatChip("H2", onClick = { onTool(MarkdownTool.Heading) })
+        FormatChip("B", bold = true, onClick = { onTool(MarkdownTool.Bold) })
+        FormatChip("I", onClick = { onTool(MarkdownTool.Italic) })
+        FormatChip(wording("引用", "Quote"), onClick = { onTool(MarkdownTool.Quote) })
+        FormatChip(wording("列表", "List"), onClick = { onTool(MarkdownTool.Bullet) })
+        FormatChip("</>", onClick = { onTool(MarkdownTool.Code) })
+        FormatChip(wording("链接", "Link"), onClick = { onTool(MarkdownTool.Link) })
+    }
+}
+
+@Composable
+private fun FormatChip(
+    label: String,
+    enabled: Boolean = true,
+    bold: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = if (enabled) colors.surfaceContainer else colors.surfaceContainer.copy(alpha = 0.45f),
+    ) {
+        Box(Modifier.padding(horizontal = 11.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (enabled) colors.onSurface else colors.outline.copy(alpha = 0.5f),
+            )
+        }
     }
 }
 

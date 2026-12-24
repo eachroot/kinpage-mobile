@@ -20,13 +20,21 @@ KinPage Mobile（邻页移动端）通过 KinLink（邻通）与 KinPage（邻�
 {
   "desktopId": "b084f81a-9c58-4cf9-9b37-730c3fd48618",
   "publishTasksVersion": 1,
+  "publishImagesVersion": 1,
+  "articlesVersion": 1,
+  "daily": {
+    "date": "2026-12-24",
+    "calendarText": "12月24日 · 周四 · 腊月",
+    "quote": "每天写下几句，时间会替你把它们连成一条线。",
+    "imageUrl": "https://cdn.example.org/daily/2026-12-24.jpg"
+  },
   "sites": [
     { "id": "293ad59a-15a2-4601-be81-efded07451a2", "name": "Journal", "canPublish": true }
   ]
 }
 ```
 
-Android 客户端要求工作区声明 `publishTasksVersion: 1`。已在本机确认的发布继续使用原桌面、站点和操作 ID。
+Android 客户端要求工作区声明 `publishTasksVersion: 1`。已在本机确认的发布继续使用原桌面、站点和操作 ID。当工作区额外声明 `articlesVersion: 1` 时，Android 会同步桌面端各站点当前正常状态的已发布文章与草稿列表。可选字段 `daily` 用于同步桌面写作台顶部的每日文字、日历描述与公开 HTTPS 每日图片地址（如 Cloudflare R2），手机端会将其缓存到本地离线展示。
 
 ## 创建和查询任务
 
@@ -93,6 +101,35 @@ Android 客户端要求工作区声明 `publishTasksVersion: 1`。已在本机�
 - `source` 为 `desktop` 或 `mobile`。`version` 从 1 开始，状态或结果每变化一次就加 1。时间字段使用 Unix 毫秒。
 - `status` 为 `accepted`、`publishing`、`verifying`、`completed` 或 `failed`。完成和失败为终态。失败时必须提供 `failure` 对象，内含机器可读的 `code` 和面向用户的 `message`。
 - `result` 在有发布结果时提供。桌面为文章生成 HTTPS 分享地址，有站点 IPNS 时使用该站点的 IPNS 入口。KinPin 核验通过后也优先使用这个入口。桌面比较本次发布 CID 与远端核验快照，匹配后提供 `hosted`。`hosted.cid` 与 `result.cid` 使用相同格式。
+
+## 同步站点正常状态文章列表
+
+当 `GET /v0/mobile/workspace` 返回 `articlesVersion: 1` 时，Android 在刷新工作区后调用：
+
+- `GET /v0/mobile/articles`（携带 `Authorization` 与 `X-KinLink-Desktop-Id`）
+
+桌面端返回 `200` 与 `{"articles":[]}`，**仅包含当前正常状态（未删除、未移入回收站）的已发布文章和草稿**，按 `updatedAt` 从新到旧排序。已删除的文章、已删除站点的文章不得出现在返回列表中。
+
+```json
+{
+  "articles": [
+    {
+      "articleId": "ef62d160-8da1-41fb-b397-8b19c246086d",
+      "siteId": "293ad59a-15a2-4601-be81-efded07451a2",
+      "siteName": "Journal",
+      "title": "Field notes",
+      "preview": "Write offline.",
+      "status": "published",
+      "updatedAt": 1787630400000,
+      "publishedAt": 1787630400000,
+      "articleUrl": "https://gateway.example.org/ipns/.../field-notes/"
+    }
+  ]
+}
+```
+
+- `status` 仅允许 `"published"` 或 `"draft"`；手机端会忽略任何其他状态。
+- 手机端每次收到成功响应后以桌面返回结果**全量替换**该桌面的本地镜像缓存：桌面删除的文章在手机下次刷新后立即消失，两端保持一致。
 
 ## 联调验收
 

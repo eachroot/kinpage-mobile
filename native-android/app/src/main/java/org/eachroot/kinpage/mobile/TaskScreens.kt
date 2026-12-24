@@ -24,8 +24,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +35,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,20 +50,37 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TasksScreen(model: WorkspaceModel, back: () -> Unit, desktops: () -> Unit, open: (TaskRow) -> Unit) {
+internal fun TasksScreen(
+    model: WorkspaceModel,
+    back: (() -> Unit)?,
+    desktops: () -> Unit,
+    settings: (() -> Unit)? = null,
+    open: (TaskRow) -> Unit,
+) {
     val wording = language()
     val colors = MaterialTheme.colorScheme
     val rows = model.taskRows
 
-    PageHeader(wording("发布任务", "Publish Tasks"), back) {
-        IconButton(onClick = model::refresh, enabled = !model.refreshing && model.activeDevice != null) {
-            Icon(Icons.Default.Refresh, wording("刷新", "Refresh"), tint = colors.primary)
+    PageHeader(if (back == null) wording("发布", "Publish") else wording("发布任务", "Publish Tasks"), back) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = model::refresh, enabled = !model.refreshing && model.activeDevice != null) {
+                Icon(Icons.Default.Refresh, wording("刷新", "Refresh"), tint = colors.primary)
+            }
+            if (settings != null) {
+                IconButton(onClick = settings) {
+                    Icon(Icons.Outlined.Settings, wording("设置", "Settings"), tint = colors.primary)
+                }
+            }
         }
     }
-    if (model.refreshing && rows.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
 
-    PaperList(spacing = 14.dp) {
+    PullToRefreshBox(
+        isRefreshing = model.refreshing,
+        onRefresh = { if (model.activeDevice != null) model.refresh() },
+    ) {
+        PaperList(bottomSpace = if (back == null) 108.dp else 32.dp, spacing = 14.dp) {
         item { DesktopConnectionRow(model, desktops) }
         if (rows.isEmpty() && !model.refreshing) item {
             EmptyPanel(
@@ -99,7 +119,7 @@ internal fun TasksScreen(model: WorkspaceModel, back: () -> Unit, desktops: () -
                                             text = status.label,
                                             positive = status.success,
                                             error = status.problem,
-                                            warning = status.working,
+                                            warning = status.warning,
                                             showDot = true,
                                         )
                                         if (row.siteName.isNotBlank()) {
@@ -127,11 +147,16 @@ internal fun TasksScreen(model: WorkspaceModel, back: () -> Unit, desktops: () -
             }
         }
     }
+    }
 }
 
 @Composable
 internal fun ColumnScope.TaskScreen(
-    model: WorkspaceModel, row: TaskRow?, back: () -> Unit, openDraft: (String) -> Unit,
+    model: WorkspaceModel,
+    row: TaskRow?,
+    back: () -> Unit,
+    openDraft: (String) -> Unit,
+    subscribeSite: (String) -> Unit = {},
 ) {
     val wording = language()
     val context = LocalContext.current
@@ -180,12 +205,14 @@ internal fun ColumnScope.TaskScreen(
                 )
                 val tint = when {
                     result.problem -> colors.onErrorContainer
+                    result.warning -> colors.onSecondaryContainer
                     result.success -> colors.onTertiaryContainer
                     result.working -> colors.onPrimaryContainer
                     else -> colors.onSurfaceVariant
                 }
                 val surface = when {
                     result.problem -> colors.errorContainer
+                    result.warning -> colors.secondaryContainer
                     result.success -> colors.tertiaryContainer
                     result.working -> colors.primaryContainer
                     else -> colors.surfaceContainer
@@ -215,23 +242,51 @@ internal fun ColumnScope.TaskScreen(
                     }
                 }
 
-                PublishStepRail(task?.status, result.problem, wording)
+                PublishStepRail(
+                    status = task?.status,
+                    failed = result.problem,
+                    hostingUnverified = result.hostingUnverified && !result.laterSiteVerified,
+                    verifiedLater = result.laterSiteVerified,
+                    wording = wording,
+                )
 
                 if (issue != null) {
+                    val activeWarning = result.hostingUnverified && !result.laterSiteVerified
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .background(
-                                if (result.problem) colors.errorContainer else colors.background,
+                                when {
+                                    result.problem -> colors.errorContainer
+                                    activeWarning -> colors.secondaryContainer
+                                    else -> colors.background
+                                },
                                 RoundedCornerShape(10.dp),
                             )
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
-                        Text(
-                            issue,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (result.problem) colors.onErrorContainer else colors.onSurfaceVariant,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (result.laterSiteVerified) {
+                                Text(
+                                    wording(
+                                        "该站点后续整站发布已通过托管核验（当次历史记录：$issue）。",
+                                        "A later site-wide publish passed hosting verification (original record: $issue).",
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            } else {
+                                Text(
+                                    issue,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = when {
+                                        result.problem -> colors.onErrorContainer
+                                        activeWarning -> colors.onSecondaryContainer
+                                        else -> colors.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -253,6 +308,12 @@ internal fun ColumnScope.TaskScreen(
                         ) {
                             Icon(Icons.Default.Share, null, Modifier.size(16.dp))
                             Text(wording("分享链接", "Share Link"), Modifier.padding(start = 6.dp))
+                        }
+                        httpsUri(articleUrl)?.let { parsed ->
+                            val origin = "https://${parsed.authority}/"
+                            TextButton(onClick = { subscribeSite(origin) }) {
+                                Text(wording("在阅读中订阅此站", "Follow in Reading"))
+                            }
                         }
                     }
                 }
@@ -326,7 +387,13 @@ internal fun ColumnScope.TaskScreen(
 }
 
 @Composable
-private fun PublishStepRail(status: TaskStatus?, failed: Boolean, wording: Language) {
+private fun PublishStepRail(
+    status: TaskStatus?,
+    failed: Boolean,
+    hostingUnverified: Boolean,
+    verifiedLater: Boolean = false,
+    wording: Language,
+) {
     val colors = MaterialTheme.colorScheme
     val steps = listOf(
         wording("已接收", "Accepted"),
@@ -334,13 +401,15 @@ private fun PublishStepRail(status: TaskStatus?, failed: Boolean, wording: Langu
         wording("核验", "Verify"),
         wording("完成", "Done"),
     )
-    val activeIndex = when (status) {
-        TaskStatus.accepted -> 0
-        TaskStatus.publishing -> 1
-        TaskStatus.verifying -> 2
-        TaskStatus.completed -> 3
-        TaskStatus.failed -> 1
-        null -> -1
+    val completed = status == TaskStatus.completed || verifiedLater
+    val activeIndex = when {
+        completed -> 3
+        hostingUnverified -> 2
+        status == TaskStatus.accepted -> 0
+        status == TaskStatus.publishing -> 1
+        status == TaskStatus.verifying -> 2
+        status == TaskStatus.failed -> 1
+        else -> -1
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -350,8 +419,9 @@ private fun PublishStepRail(status: TaskStatus?, failed: Boolean, wording: Langu
         ) {
             steps.indices.forEach { index ->
                 val color = when {
+                    hostingUnverified && index == 2 -> colors.secondary
                     failed && index == activeIndex -> colors.error
-                    status == TaskStatus.completed -> colors.tertiary
+                    completed -> colors.tertiary
                     activeIndex >= index -> colors.primary
                     else -> colors.surfaceContainer
                 }
@@ -372,6 +442,7 @@ private fun PublishStepRail(status: TaskStatus?, failed: Boolean, wording: Langu
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                     color = when {
+                        hostingUnverified && isCurrent -> colors.secondary
                         failed && isCurrent -> colors.error
                         activeIndex >= index -> colors.onSurface
                         else -> colors.onSurfaceVariant
@@ -409,13 +480,32 @@ private fun DetailLine(label: String, value: String, showDivider: Boolean = true
     if (showDivider) KinDivider(insetStart = 16.dp)
 }
 
-private data class TaskResult(
+internal data class TaskResult(
     val label: String,
     val success: Boolean,
     val problem: Boolean,
+    val warning: Boolean,
+    val hostingUnverified: Boolean,
+    val laterSiteVerified: Boolean,
     val working: Boolean,
     val matchesDesktop: Boolean,
 )
+
+internal fun isHostingVerificationFailure(task: PublishTask?): Boolean =
+    task != null && task.status == TaskStatus.failed && (task.articleUrl != null || task.cid != null)
+
+internal fun hasLaterSiteHostedVerification(task: PublishTask?, allTasks: List<PublishTask>): Boolean {
+    if (task == null) return false
+    return allTasks.any { other ->
+        other.id != task.id &&
+            other.desktopId == task.desktopId &&
+            other.siteId == task.siteId &&
+            other.articleId == null &&
+            other.status == TaskStatus.completed &&
+            other.hosted &&
+            other.updatedAt > task.updatedAt
+    }
+}
 
 private fun taskResult(row: TaskRow, model: WorkspaceModel, wording: Language): TaskResult {
     val status = row.task?.status
@@ -426,18 +516,30 @@ private fun taskResult(row: TaskRow, model: WorkspaceModel, wording: Language): 
     val presence = if (matches) model.presence else Presence.Offline
     val wrongWorkspace = selected && !matches && status?.finished != true
     val hosted = status == TaskStatus.completed && row.task.hosted
-    val problem = row.local?.blocked != null || status == TaskStatus.failed || wrongWorkspace
+    val hostingUnverified = isHostingVerificationFailure(row.task)
+    val laterSiteVerified = hostingUnverified && hasLaterSiteHostedVerification(
+        row.task,
+        model.taskRows.mapNotNull(TaskRow::task),
+    )
+    val problem = row.local?.blocked != null || (status == TaskStatus.failed && !hostingUnverified) || wrongWorkspace
+    val working = !problem && !hostingUnverified && status?.finished != true && presence == Presence.Online
+    val activeUnverified = hostingUnverified && !laterSiteVerified
     val label = when {
         hosted -> wording("已托管", "Hosted")
+        laterSiteVerified -> wording("已发布（后续已核验）", "Published (verified later)")
+        activeUnverified -> wording("已发布，托管未核验", "Published, hosting unverified")
         wrongWorkspace && status == null -> wording("待处理", "Needs review")
         else -> wording.taskStatus(row, presence)
     }
     return TaskResult(
-        label,
-        status == TaskStatus.completed,
-        problem,
-        !problem && status?.finished != true && presence == Presence.Online,
-        matches,
+        label = label,
+        success = status == TaskStatus.completed || laterSiteVerified,
+        problem = problem,
+        warning = activeUnverified || working,
+        hostingUnverified = hostingUnverified,
+        laterSiteVerified = laterSiteVerified,
+        working = working,
+        matchesDesktop = matches,
     )
 }
 

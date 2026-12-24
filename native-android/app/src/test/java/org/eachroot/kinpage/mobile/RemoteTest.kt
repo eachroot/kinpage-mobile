@@ -130,6 +130,131 @@ class RemoteTest {
         assertEquals("https://remote.example/blog/", verified.articleUrl)
     }
 
+    @Test
+    fun parsesNormalDesktopArticlesAndFiltersDeletedStates() {
+        val payload = JSONObject().put(
+            "articles",
+            org.json.JSONArray()
+                .put(
+                    JSONObject()
+                        .put("articleId", draftId)
+                        .put("siteId", siteId)
+                        .put("siteName", "Journal")
+                        .put("title", "Published post")
+                        .put("preview", "Body")
+                        .put("status", "published")
+                        .put("updatedAt", 100L)
+                        .put("publishedAt", 100L)
+                        .put("articleUrl", "https://remote.example/blog/post/"),
+                )
+                .put(
+                    JSONObject()
+                        .put("articleId", "33333333-3333-4333-8333-333333333333")
+                        .put("siteId", siteId)
+                        .put("siteName", "Journal")
+                        .put("title", "Work in progress")
+                        .put("preview", "Draft body")
+                        .put("status", "draft")
+                        .put("updatedAt", 90L),
+                )
+                .put(
+                    JSONObject()
+                        .put("articleId", "44444444-4444-4444-8444-444444444444")
+                        .put("siteId", siteId)
+                        .put("siteName", "Journal")
+                        .put("title", "Deleted post")
+                        .put("preview", "Gone")
+                        .put("status", "deleted")
+                        .put("updatedAt", 120L),
+                ),
+        )
+        val parsed = parseArticles(payload)
+        assertEquals(2, parsed.size)
+        assertEquals(DesktopArticleStatus.published, parsed[0].status)
+        assertEquals(DesktopArticleStatus.draft, parsed[1].status)
+        assertEquals("https://remote.example/blog/post/", parsed[0].articleUrl)
+    }
+
+    @Test
+    fun distinguishesHostingVerificationFailureAndLaterSiteWideVerification() {
+        val cid = "bafybeihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku"
+        // 1. Article published, but KinPin returned HTTP 410 during hosting verification
+        val hostingFailedJson = sampleTask()
+            .put("source", "desktop")
+            .put("status", "failed")
+            .put("updatedAt", 1_000L)
+            .put("result", JSONObject().put("cid", cid).put("articleUrl", "https://puremix.ethna.me/2026-ai/"))
+            .put("failure", JSONObject().put("code", "hosting_timeout").put("message", "KinPin returned HTTP 410"))
+        val hostingFailed = parseTask(hostingFailedJson, desktopId)
+        assertTrue(isHostingVerificationFailure(hostingFailed))
+
+        // 2. True publish failure (no cid, no articleUrl) is NOT a hosting-unverified warning
+        val hardFailedJson = sampleTask()
+            .put("taskId", "55555555-5555-4555-8555-555555555555")
+            .put("status", "failed")
+            .put("updatedAt", 1_100L)
+            .put("failure", JSONObject().put("code", "publish_error").put("message", "Build failed"))
+        val hardFailed = parseTask(hardFailedJson, desktopId)
+        assertFalse(isHostingVerificationFailure(hardFailed))
+
+        // 3. Subsequent site-wide publish (no articleId) succeeds and passes hosting verification
+        val siteWideJson = JSONObject()
+            .put("taskId", "66666666-6666-4666-8666-666666666666")
+            .put("desktopId", desktopId)
+            .put("siteId", siteId)
+            .put("siteName", "KinPage")
+            .put("title", "KinPage")
+            .put("source", "desktop")
+            .put("status", "completed")
+            .put("version", 4)
+            .put("updatedAt", 2_000L)
+            .put(
+                "result",
+                JSONObject()
+                    .put("cid", cid)
+                    .put("articleUrl", "https://puremix.ethna.me/")
+                    .put("hosted", JSONObject().put("cid", cid).put("verifiedAt", 2_000L)),
+            )
+        val siteWide = parseTask(siteWideJson, desktopId)
+        assertTrue(siteWide.hosted)
+        assertNull(siteWide.articleId)
+
+        assertFalse(hasLaterSiteHostedVerification(hostingFailed, listOf(hostingFailed)))
+        assertTrue(hasLaterSiteHostedVerification(hostingFailed, listOf(hostingFailed, siteWide)))
+    }
+
+    @Test
+    fun roundTripsWorkspaceDailyWithSafeHttpsImage() {
+        val raw = JSONObject()
+            .put("desktopId", desktopId)
+            .put("publishTasksVersion", 1)
+            .put("publishImagesVersion", 1)
+            .put("articlesVersion", 1)
+            .put(
+                "daily",
+                JSONObject()
+                    .put("date", "2026-12-24")
+                    .put("calendarText", "12月24日 · 周四")
+                    .put("quote", "每天写下几句")
+                    .put("imageUrl", "https://cdn.example.org/daily/2026-12-24.jpg"),
+            )
+            .put("sites", org.json.JSONArray().put(JSONObject().put("id", siteId).put("name", "KinPage").put("canPublish", true)))
+        val parsed = parseWorkspace(raw)
+        assertTrue(parsed.supportsArticles)
+        assertEquals("12月24日 · 周四", parsed.daily?.calendarText)
+        assertEquals("每天写下几句", parsed.daily?.quote)
+        assertEquals("https://cdn.example.org/daily/2026-12-24.jpg", parsed.daily?.imageUrl)
+
+        val restored = parseWorkspace(parsed.toJson())
+        assertEquals(parsed.daily, restored.daily)
+
+        // Non-HTTPS imageUrl is safely dropped while text fields remain intact
+        raw.getJSONObject("daily").put("imageUrl", "file:///C:/local/daily.jpg")
+        val localOnly = parseWorkspace(raw)
+        assertNull(localOnly.daily?.imageUrl)
+        assertEquals("每天写下几句", localOnly.daily?.quote)
+    }
+
     private fun sampleTask() = JSONObject().put("taskId", taskId).put("desktopId", desktopId)
         .put("siteId", siteId).put("articleId", draftId).put("title", "Field notes")
         .put("siteName", "Journal").put("source", "mobile").put("status", "accepted")

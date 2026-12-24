@@ -53,10 +53,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -96,17 +96,39 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import java.util.UUID
 
+internal data class IncomingShare(val subject: String, val text: String)
+
 class MainActivity : ComponentActivity() {
     private val model by viewModels<WorkspaceModel>()
     private var incomingLink by mutableStateOf<String?>(null)
+    private var incomingShare by mutableStateOf<IncomingShare?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         if (savedInstanceState == null) accept(intent)
+        val prefs = (application as KinPageApp).prefs
         setContent {
-            KinPageTheme {
-                KinPageWorkspace(model, incomingLink) { incomingLink = null }
+            ProvideAppPreferences(prefs) {
+                val dark = isKinPageDark()
+                LaunchedEffect(dark) {
+                    enableEdgeToEdge(
+                        statusBarStyle = if (dark) {
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        },
+                    )
+                }
+                KinPageTheme {
+                    KinPageWorkspace(
+                        model = model,
+                        incomingLink = incomingLink,
+                        incomingShare = incomingShare,
+                        consumedLink = { incomingLink = null },
+                        consumedShare = { incomingShare = null },
+                    )
+                }
             }
         }
     }
@@ -118,14 +140,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun accept(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) incomingLink = intent.dataString
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> incomingLink = intent.dataString
+            Intent.ACTION_SEND -> if (intent.type?.startsWith("text/") == true) {
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+                if (text.isNotEmpty() || subject.isNotEmpty()) {
+                    incomingShare = IncomingShare(subject, text)
+                }
+            }
+        }
     }
 }
 
 private enum class HomeTab(val outlinedIcon: ImageVector, val activeIcon: ImageVector) {
     Writing(Icons.Outlined.Edit, Icons.Filled.Edit),
     Reading(Icons.AutoMirrored.Outlined.List, Icons.AutoMirrored.Filled.List),
-    Settings(Icons.Outlined.Settings, Icons.Filled.Settings),
+    Tasks(Icons.Outlined.CheckCircle, Icons.Filled.CheckCircle),
 }
 
 @Composable
@@ -182,12 +213,12 @@ private fun WorkspaceDock(
                         val label = when (tab) {
                             HomeTab.Writing -> wording("写作", "Writing")
                             HomeTab.Reading -> wording("阅读", "Reading")
-                            HomeTab.Settings -> wording("设置", "Settings")
+                            HomeTab.Tasks -> wording("发布", "Publish")
                         }
                         val showDot = when (tab) {
-                            HomeTab.Writing -> writingAttention
+                            HomeTab.Writing -> false
                             HomeTab.Reading -> hasUnread
-                            HomeTab.Settings -> false
+                            HomeTab.Tasks -> writingAttention
                         }
                         Column(
                             Modifier
@@ -258,7 +289,7 @@ private fun WorkspaceDock(
 }
 
 private enum class Page {
-    Home, Desktops, Pair, Direct, Editor, Target, Tasks, Publication, Task, Subscriptions, AddFeed, Entry
+    Home, Settings, Desktops, Pair, Direct, Editor, Target, Tasks, Publication, Task, Subscriptions, AddFeed, Entry
 }
 
 private data class Destination(
@@ -318,7 +349,13 @@ private fun Bundle.pageEntry(): PageEntry? {
 }
 
 @Composable
-private fun KinPageWorkspace(model: WorkspaceModel, incomingLink: String?, consumedLink: () -> Unit) {
+private fun KinPageWorkspace(
+    model: WorkspaceModel,
+    incomingLink: String?,
+    incomingShare: IncomingShare?,
+    consumedLink: () -> Unit,
+    consumedShare: () -> Unit,
+) {
     val wording = language()
     val messages = remember { SnackbarHostState() }
     val pageState = rememberSaveableStateHolder()
@@ -327,13 +364,15 @@ private fun KinPageWorkspace(model: WorkspaceModel, incomingLink: String?, consu
     var tabName by rememberSaveable { mutableStateOf(HomeTab.Writing.name) }
     var stack by rememberSaveable(stateSaver = pageStackSaver) { mutableStateOf(listOf(PageEntry(Destination(Page.Home)))) }
     var externalOffer by remember { mutableStateOf<PairingOffer?>(null) }
+    var pendingShareUrl by remember { mutableStateOf<IncomingShare?>(null) }
+    var sharedFeedUrl by rememberSaveable { mutableStateOf("") }
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
-    val tab = HomeTab.valueOf(tabName)
+    val tab = HomeTab.entries.find { it.name == tabName } ?: HomeTab.Writing
     val current = stack.last()
     val destination = current.destination
     val visiblePage = VisiblePage(current, tab, stack.size)
-    fun currentPage() = VisiblePage(stack.last(), HomeTab.valueOf(tabName), stack.size)
+    fun currentPage() = VisiblePage(stack.last(), HomeTab.entries.find { it.name == tabName } ?: HomeTab.Writing, stack.size)
     fun go(next: Destination, from: VisiblePage = currentPage(), replace: Boolean = false) {
         val active = currentPage()
         if (from.key != active.key || active.entry.destination == next) return
@@ -365,7 +404,8 @@ private fun KinPageWorkspace(model: WorkspaceModel, incomingLink: String?, consu
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 model.refresh()
-                val followsTask = destination.page in setOf(Page.Tasks, Page.Publication, Page.Task, Page.Target, Page.Desktops)
+                val followsTask = tab == HomeTab.Tasks ||
+                    destination.page in setOf(Page.Tasks, Page.Publication, Page.Task, Page.Target, Page.Desktops)
                 delay(if (followsTask) 5_000 else 20_000)
             }
         }
@@ -378,6 +418,22 @@ private fun KinPageWorkspace(model: WorkspaceModel, incomingLink: String?, consu
             else {
                 externalOffer = validated
                 go(Destination(Page.Pair))
+            }
+        }
+    }
+    LaunchedEffect(incomingShare, model.ready) {
+        if (incomingShare != null && model.ready) {
+            val share = incomingShare
+            consumedShare()
+            val candidateUrl = share.text.trim()
+            if (httpsUri(candidateUrl) != null && !candidateUrl.contains('\n')) {
+                pendingShareUrl = share
+            } else {
+                sheetOpen = false
+                tabName = HomeTab.Writing.name
+                model.createDraftWithText(share.subject, share.text) { createdId ->
+                    go(Destination(Page.Editor, draftId = createdId))
+                }
             }
         }
     }
@@ -474,15 +530,31 @@ private fun KinPageWorkspace(model: WorkspaceModel, incomingLink: String?, consu
                                         model = model,
                                         edit = { open(Page.Editor, it) },
                                         desktops = { open(Page.Desktops) },
-                                        tasks = { open(Page.Tasks) },
+                                        settings = { open(Page.Settings) },
                                         sheetOpen = sheetOpen,
                                         onSheetChange = { sheetOpen = it },
                                     )
-                                    HomeTab.Reading -> ReadingHome(model, { open(Page.AddFeed) }, { open(Page.Subscriptions) }) {
+                                    HomeTab.Reading -> ReadingHome(
+                                        model = model,
+                                        add = { open(Page.AddFeed) },
+                                        subscriptions = { open(Page.Subscriptions) },
+                                        settings = { open(Page.Settings) },
+                                    ) {
                                         go(Destination(Page.Entry, article = it), frame)
                                     }
-                                    HomeTab.Settings -> SettingsHome(model, { open(Page.Desktops) }, { open(Page.Subscriptions) })
+                                    HomeTab.Tasks -> TasksScreen(
+                                        model = model,
+                                        back = null,
+                                        desktops = { open(Page.Desktops) },
+                                        settings = { open(Page.Settings) },
+                                    ) { item ->
+                                        val local = item.local
+                                        val task = item.target
+                                        if (local != null) open(Page.Publication, local.draftId)
+                                        else if (task != null) go(Destination(Page.Task, task = task), frame)
+                                    }
                                 }
+                                Page.Settings -> SettingsHome(model, goBack, { open(Page.Desktops) }, { open(Page.Subscriptions) })
                                 Page.Desktops -> DesktopScreen(model, goBack, {
                                     if (currentPage().key == frame.key) {
                                         externalOffer = null
@@ -510,10 +582,22 @@ private fun KinPageWorkspace(model: WorkspaceModel, incomingLink: String?, consu
                                 Page.Task, Page.Publication -> {
                                     val local = change.draftId?.let(model::task)
                                     val task = local?.target?.let(model::task) ?: local ?: change.task?.let(model::task)
-                                    TaskScreen(model, task, goBack, { open(Page.Editor, it) })
+                                    TaskScreen(
+                                        model = model,
+                                        row = task,
+                                        back = goBack,
+                                        openDraft = { open(Page.Editor, it) },
+                                        subscribeSite = { url ->
+                                            sharedFeedUrl = url
+                                            open(Page.AddFeed)
+                                        },
+                                    )
                                 }
-                                Page.Subscriptions -> SubscriptionsScreen(model, goBack, { open(Page.AddFeed) })
-                                Page.AddFeed -> AddFeedScreen(model, goBack)
+                                Page.Subscriptions -> SubscriptionsScreen(model, goBack, {
+                                    sharedFeedUrl = ""
+                                    open(Page.AddFeed)
+                                })
+                                Page.AddFeed -> AddFeedScreen(model, goBack, initialUrl = sharedFeedUrl)
                                 Page.Entry -> EntryScreen(model, change.article?.subscriptionId, change.article?.id, goBack)
                             }
                         }
@@ -543,6 +627,46 @@ private fun KinPageWorkspace(model: WorkspaceModel, incomingLink: String?, consu
                         model.createDraft { createdId ->
                             go(Destination(Page.Editor, draftId = createdId))
                         }
+                    },
+                )
+            }
+            pendingShareUrl?.let { share ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { pendingShareUrl = null },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    title = { Text(wording("收到分享链接", "Shared Link Received"), style = MaterialTheme.typography.titleLarge) },
+                    text = {
+                        Text(
+                            wording(
+                                "要将 ${share.text} 添加为订阅源，还是存为新草稿？",
+                                "Subscribe to ${share.text}, or save it as a new draft?",
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                pendingShareUrl = null
+                                sheetOpen = false
+                                tabName = HomeTab.Writing.name
+                                model.createDraftWithText(share.subject, share.text) { createdId ->
+                                    go(Destination(Page.Editor, draftId = createdId))
+                                }
+                            },
+                        ) { Text(wording("存为草稿", "Save as Draft")) }
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                pendingShareUrl = null
+                                sharedFeedUrl = share.text.trim()
+                                tabName = HomeTab.Reading.name
+                                go(Destination(Page.AddFeed))
+                            },
+                        ) { Text(wording("添加订阅", "Subscribe"), fontWeight = FontWeight.SemiBold) }
                     },
                 )
             }

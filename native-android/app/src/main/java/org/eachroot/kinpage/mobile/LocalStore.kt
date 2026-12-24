@@ -63,7 +63,7 @@ internal data class SavedEntry(
 
 internal enum class ReadingFilter { All, Unread, Starred }
 
-internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage.db", null, 1) {
+internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage.db", null, 2) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -107,10 +107,20 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
                 PRIMARY KEY (identity, desktopId, taskId)
             )
         """.trimIndent())
+        onUpgrade(db, 1, 2)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("Missing database migration from $oldVersion to $newVersion")
+        if (oldVersion < 2) {
+            db.execSQL("""
+                CREATE TABLE cached_articles (
+                    identity TEXT NOT NULL, desktopId TEXT NOT NULL, siteId TEXT NOT NULL, articleId TEXT NOT NULL,
+                    siteName TEXT NOT NULL, title TEXT NOT NULL, preview TEXT NOT NULL, status TEXT NOT NULL,
+                    updatedAt INTEGER NOT NULL, publishedAt INTEGER, articleUrl TEXT,
+                    PRIMARY KEY (identity, desktopId, siteId, articleId)
+                )
+            """.trimIndent())
+        }
     }
 
     fun drafts(): List<Draft> = readableDatabase.queryRows("""
@@ -124,15 +134,19 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
                (imageBase64 IS NOT NULL) AS hasPhoto FROM drafts WHERE id = ?
     """.trimIndent(), arrayOf(id), Cursor::draft).firstOrNull()
 
-    fun createDraft(from: Draft? = null): Draft {
+    fun createDraft(from: Draft? = null): Draft = createDraftWithText(
+        title = from?.title.orEmpty(),
+        content = from?.content.orEmpty(),
+        photo = from?.photo,
+    )
+
+    fun createDraftWithText(title: String, content: String, photo: String? = null): Draft {
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        val title = from?.title.orEmpty()
-        val content = from?.content.orEmpty()
         writableDatabase.insertOrThrow("drafts", null, values(
-            "id" to id, "title" to title, "content" to content, "imageBase64" to from?.photo, "updatedAt" to now,
+            "id" to id, "title" to title, "content" to content, "imageBase64" to photo, "updatedAt" to now,
         ))
-        return Draft(id, title, content, from?.photo, now, null, null, false)
+        return Draft(id, title, content, photo, now, null, null, false)
     }
 
     fun editDraft(id: String, title: String, content: String) {
@@ -257,6 +271,50 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
             key + task.version.toString())
     }
 
+    fun replaceDesktopArticles(identity: String, desktopId: String, articles: List<DesktopArticle>) {
+        val db = writableDatabase
+        db.atomically {
+            db.delete("cached_articles", "identity = ? AND desktopId = ?", arrayOf(identity, desktopId))
+            for (article in articles) {
+                db.insertWithOnConflict(
+                    "cached_articles",
+                    null,
+                    values(
+                        "identity" to identity,
+                        "desktopId" to desktopId,
+                        "siteId" to article.siteId,
+                        "articleId" to article.articleId,
+                        "siteName" to article.siteName,
+                        "title" to article.title,
+                        "preview" to article.preview,
+                        "status" to article.status.name,
+                        "updatedAt" to article.updatedAt,
+                        "publishedAt" to article.publishedAt,
+                        "articleUrl" to article.articleUrl,
+                    ),
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+        }
+    }
+
+    fun desktopArticles(identity: String, desktopId: String): List<DesktopArticle> = readableDatabase.queryRows(
+        """
+            SELECT * FROM cached_articles WHERE identity = ? AND desktopId = ?
+            ORDER BY updatedAt DESC, articleId
+        """.trimIndent(),
+        arrayOf(identity, desktopId),
+    ) {
+        val status = when (str("status")) {
+            "published" -> DesktopArticleStatus.published
+            else -> DesktopArticleStatus.draft
+        }
+        DesktopArticle(
+            str("articleId"), str("siteId"), str("siteName"), str("title"), str("preview"),
+            status, long("updatedAt"), nullableLong("publishedAt"), nullable("articleUrl"),
+        )
+    }
+
     fun subscriptions(): List<Subscription> = readableDatabase.queryRows(
         "SELECT * FROM subscriptions ORDER BY refreshedAt DESC, title",
     ) { Subscription(str("id"), str("title"), str("url"), long("refreshedAt")) }
@@ -325,6 +383,28 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
 
     fun setRead(key: EntryRef, read: Boolean) = updateEntry(key, values("readAt" to if (read) System.currentTimeMillis() else null))
     fun setStarred(key: EntryRef, starred: Boolean) = updateEntry(key, values("starred" to starred))
+
+    fun markAllRead(source: String?) {
+        val now = System.currentTimeMillis()
+        if (source == null) {
+            writableDatabase.update("entries", values("readAt" to now), "readAt IS NULL", null)
+        } else {
+            writableDatabase.update("entries", values("readAt" to now), "readAt IS NULL AND subscriptionId = ?", arrayOf(source))
+        }
+    }
+
+    fun unreadCounts(): Map<String, Int> {
+        val result = mutableMapOf<String, Int>()
+        readableDatabase.rawQuery(
+            "SELECT subscriptionId, COUNT(*) AS cnt FROM entries WHERE readAt IS NULL GROUP BY subscriptionId",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result[cursor.getString(0)] = cursor.getInt(1)
+            }
+        }
+        return result
+    }
 
     private fun updateEntry(key: EntryRef, fields: ContentValues) {
         writableDatabase.update("entries", fields, "subscriptionId = ? AND entryId = ?", arrayOf(key.subscriptionId, key.id))
