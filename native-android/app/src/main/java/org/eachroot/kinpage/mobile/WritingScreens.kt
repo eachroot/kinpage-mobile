@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -123,6 +124,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -242,7 +244,7 @@ internal fun WritingHome(
                             published = published,
                             draftsCount = heroDisplayCount,
                             stats = stats,
-                            daily = model.workspace?.daily,
+                            workspace = model.workspace,
                             collapseFraction = collapseFraction,
                             edgeHint = edgeHint,
                             onPageChange = { heroPage = it },
@@ -721,7 +723,7 @@ private fun SwipeableHeroCard(
     published: Boolean,
     draftsCount: Int,
     stats: WritingStats,
-    daily: DailyDesk?,
+    workspace: Workspace?,
     collapseFraction: Float,
     edgeHint: String?,
     onPageChange: (Int) -> Unit,
@@ -735,7 +737,12 @@ private fun SwipeableHeroCard(
     val scope = rememberCoroutineScope()
     val thresholdPx = with(density) { 44.dp.toPx() }
     val dragX = remember { Animatable(0f) }
-    val dailyBitmap by rememberDailyBackdropBitmap(daily?.imageUrl)
+    val daily = workspace?.daily
+    // Keep the phone's choice across refreshes until the desktop changes its daily artwork.
+    var selectedImage by key(workspace?.desktopId, daily?.date, daily?.imageUrl, daily?.images) {
+        rememberSaveable { mutableStateOf(daily?.imageUrl) }
+    }
+    val dailyBitmap by rememberDailyBackdropBitmap(selectedImage)
 
     Box(
         Modifier
@@ -798,8 +805,9 @@ private fun SwipeableHeroCard(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.42f),
-                                Color.Black.copy(alpha = 0.28f),
+                                // Keep the white date and quote legible over the lightest watercolor.
+                                Color.Black.copy(alpha = 0.64f),
+                                Color.Black.copy(alpha = 0.58f),
                                 Color.Black.copy(alpha = 0.62f),
                             ),
                         ),
@@ -820,10 +828,11 @@ private fun SwipeableHeroCard(
                 .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 38.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     val tabs = listOf(
@@ -836,7 +845,10 @@ private fun SwipeableHeroCard(
                         Box(
                             Modifier
                                 .clip(CircleShape)
-                                .background(if (active) Color.White.copy(alpha = 0.26f) else Color.Black.copy(alpha = 0.12f))
+                                .background(
+                                    if (active) Color.White.copy(alpha = if (photo != null) 0.12f else 0.26f)
+                                    else Color.Black.copy(alpha = 0.12f),
+                                )
                                 .clickable(role = Role.Tab, onClick = { onPageChange(idx) })
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
@@ -858,6 +870,25 @@ private fun SwipeableHeroCard(
                             .background(Color.Black.copy(alpha = 0.34f), CircleShape)
                             .padding(horizontal = 9.dp, vertical = 3.dp),
                     )
+                } else if (page == 0 && daily != null && daily.images.size > 1) {
+                    val position = daily.images.indexOf(selectedImage) + 1
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.42f))
+                            .clickable(role = Role.Button) { selectedImage = daily.nextImage(selectedImage) }
+                            .semantics { stateDescription = "$position / ${daily.images.size}" }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Default.Refresh, null, Modifier.size(14.dp), tint = Color.White)
+                        Text(
+                            wording("换一版", "Next art"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                        )
+                    }
                 } else {
                     Text(
                         wording("左右滑动切换", "Swipe"),

@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,24 +103,13 @@ internal fun RemoteArticleImage(
 internal fun rememberDailyBackdropBitmap(url: String?): State<ImageBitmap?> {
     val context = LocalContext.current
     val safeUrl = url?.let(::httpsUri)?.toASCIIString()
-    return produceState<ImageBitmap?>(
-        initialValue = safeUrl?.let(RemoteImageCache::get),
-        safeUrl,
-    ) {
-        if (safeUrl == null) {
-            value = null
-            return@produceState
-        }
-        RemoteImageCache.get(safeUrl)?.let {
-            value = it
-            return@produceState
-        }
-        val bitmap = withContext(Dispatchers.IO) {
-            loadOrFetchDiskImage(context, safeUrl)
-        }
-        if (bitmap != null) {
-            RemoteImageCache.put(safeUrl, bitmap)
-            value = bitmap
+    // Do not reuse the previous picture if the next one cannot be loaded.
+    return key(safeUrl) {
+        produceState(initialValue = safeUrl?.let(RemoteImageCache::get)) {
+            if (safeUrl == null || value != null) return@produceState
+            value = withContext(Dispatchers.IO) {
+                loadOrFetchDiskImage(context, safeUrl)
+            }?.also { RemoteImageCache.put(safeUrl, it) }
         }
     }
 }
@@ -130,23 +120,24 @@ private fun loadOrFetchDiskImage(context: Context, url: String): ImageBitmap? {
         .take(12).joinToString("") { "%02x".format(it) }
     val file = File(dir, "$key.img")
     if (file.isFile && file.length() > 0) {
-        decodeDownsampled(file.readBytes())?.let { return it }
+        runCatching { decodeDownsampled(file.readBytes()) }.getOrNull()?.let { return it }
     }
-    val bytes = fetchRemoteBytes(url) ?: return null
+    val bytes = fetchRemoteBytes(url, followRedirects = false) ?: return null
     val bitmap = decodeDownsampled(bytes) ?: return null
     runCatching {
-        // Keep cache directory small (at most 5 recent daily backdrops)
-        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(4)?.forEach { it.delete() }
         file.writeBytes(bytes)
+        // Keep a full day's six illustrations after cycling through them.
+        dir.listFiles()?.filter { it != file }?.sortedByDescending { it.lastModified() }
+            ?.drop(5)?.forEach { it.delete() }
     }
     return bitmap
 }
 
-private fun fetchRemoteBytes(url: String): ByteArray? = runCatching {
+private fun fetchRemoteBytes(url: String, followRedirects: Boolean = true): ByteArray? = runCatching {
     val conn = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 6_000
         readTimeout = 8_000
-        instanceFollowRedirects = true
+        instanceFollowRedirects = followRedirects
         setRequestProperty("User-Agent", "KinPageMobile/1.0")
     }
     try {

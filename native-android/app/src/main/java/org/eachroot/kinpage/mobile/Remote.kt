@@ -144,7 +144,13 @@ internal data class DailyDesk(
     val calendarText: String,
     val quote: String,
     val imageUrl: String?,
-)
+    val images: List<String>,
+) {
+    fun nextImage(current: String?): String? {
+        val index = images.indexOf(current)
+        return if (index < 0) imageUrl else images[(index + 1) % images.size]
+    }
+}
 
 internal data class Workspace(
     val desktopId: String,
@@ -164,6 +170,7 @@ internal data class Workspace(
                         .put("date", d.date)
                         .put("calendarText", d.calendarText)
                         .put("quote", d.quote)
+                        .put("images", JSONArray(d.images))
                         .apply { if (d.imageUrl != null) put("imageUrl", d.imageUrl) },
                 )
             }
@@ -235,9 +242,16 @@ internal fun parseWorkspace(json: JSONObject): Workspace {
         val date = d.string("date").orEmpty().trim()
         val calendarText = d.string("calendarText").orEmpty().trim()
         val quote = d.string("quote").orEmpty().trim()
-        val imageUrl = d.string("imageUrl")?.trim()?.let(::httpsUri)?.toASCIIString()
+        fun image(raw: Any?) = (raw as? String)?.trim()?.let(::httpsUri)?.toASCIIString()
+        val preferred = image(d.opt("imageUrl"))
+        val candidates = d.optJSONArray("images") ?: JSONArray()
+        val images = (0 until candidates.length()).asSequence()
+            .mapNotNull { image(candidates.opt(it)) }
+            .distinct().take(6).toList()
+            .ifEmpty { listOfNotNull(preferred) }
+        val imageUrl = preferred?.takeIf { it in images } ?: images.firstOrNull()
         if (date.isNotEmpty() || calendarText.isNotEmpty() || quote.isNotEmpty() || imageUrl != null) {
-            DailyDesk(date, calendarText, quote, imageUrl)
+            DailyDesk(date, calendarText, quote, imageUrl, images)
         } else null
     }
     return Workspace(

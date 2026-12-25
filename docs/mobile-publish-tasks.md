@@ -24,9 +24,17 @@ KinPage Mobile（邻页移动端）通过 KinLink（邻通）与 KinPage（邻�
   "articlesVersion": 1,
   "daily": {
     "date": "2026-12-24",
-    "calendarText": "12月24日 · 周四 · 腊月",
+    "calendarText": "12月24日 · 星期四 · 农历冬月十六",
     "quote": "每天写下几句，时间会替你把它们连成一条线。",
-    "imageUrl": "https://cdn.example.org/daily/2026-12-24.jpg"
+    "imageUrl": "https://daily.eachroot.com/v1/03-atmospheric-wash/12-24.webp",
+    "images": [
+      "https://daily.eachroot.com/v1/00-classic-watercolor/12-24.webp",
+      "https://daily.eachroot.com/v1/01-picture-book-wash/12-24.webp",
+      "https://daily.eachroot.com/v1/02-ink-line-white/12-24.webp",
+      "https://daily.eachroot.com/v1/03-atmospheric-wash/12-24.webp",
+      "https://daily.eachroot.com/v1/04-dramatic-pigment/12-24.webp",
+      "https://daily.eachroot.com/v1/05-porcelain-pattern/12-24.webp"
+    ]
   },
   "sites": [
     { "id": "293ad59a-15a2-4601-be81-efded07451a2", "name": "Journal", "canPublish": true }
@@ -34,7 +42,13 @@ KinPage Mobile（邻页移动端）通过 KinLink（邻通）与 KinPage（邻�
 }
 ```
 
-Android 客户端要求工作区声明 `publishTasksVersion: 1`。已在本机确认的发布继续使用原桌面、站点和操作 ID。当工作区额外声明 `articlesVersion: 1` 时，Android 会同步桌面端各站点当前正常状态的已发布文章与草稿列表。可选字段 `daily` 用于同步桌面写作台顶部的每日文字、日历描述与公开 HTTPS 每日图片地址（如 Cloudflare R2），手机端会将其缓存到本地离线展示。
+Android 客户端要求工作区声明 `publishTasksVersion: 1`。已在本机确认的发布继续使用原桌面、站点和操作 ID。当工作区额外声明 `articlesVersion: 1` 时，Android 会同步桌面端各站点当前正常状态的已发布文章与草稿列表。
+
+可选字段 `daily` 同步桌面写作台的当地日期、日历描述和每日文字。`images` 按固定画风顺序提供当天 6 张插画的公开 HTTPS 地址，`imageUrl` 指向其中的默认图。2 月 29 日复用 2 月 28 日的文案和插画。
+
+手机在写作台「概览」中默认显示 `imageUrl`。点「换一版」依次切换插画，最后一张之后回到第一张。选择只在手机上生效。刷新同一工作区时保留手机选择，桌面身份、日期、默认图或图片列表变化后重新采用桌面默认图。
+
+手机按需读取插画并缓存最近查看的 6 张，图片请求不携带设备或桌面凭据。旧桌面只提供 `imageUrl` 时显示单图。有效图片少于两张时隐藏「换一版」，缺图或加载失败时使用内置插画。
 
 ## 创建和查询任务
 
