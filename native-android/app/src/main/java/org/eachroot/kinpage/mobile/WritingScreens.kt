@@ -78,6 +78,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -164,6 +165,7 @@ internal fun WritingHome(
     var published by rememberSaveable { mutableStateOf(true) }
     var selectedSite by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
     var deletingDraft by remember { mutableStateOf<Draft?>(null) }
     var heroPage by rememberSaveable { mutableIntStateOf(0) }
     var edgeHint by remember { mutableStateOf<String?>(null) }
@@ -224,7 +226,15 @@ internal fun WritingHome(
 
     val dark = isKinPageDark()
     val chipBg = if (dark) Color(0xff2c2c2e) else Color(0xffe5e5ea).copy(alpha = 0.72f)
-    val todayKicker = remember(wording.chinese) { formatMastheadDate(wording) }
+    val todayKicker = remember(wording.chinese, model.workspace?.daily) {
+        val base = formatMastheadDate(wording)
+        val daily = model.workspace?.daily
+        val todayIso = java.time.LocalDate.now().toString()
+        if (wording.chinese && daily != null && daily.date == todayIso) {
+            val lunar = daily.calendarText.split('·').map(String::trim).firstOrNull { it.contains("农历") }
+            if (lunar != null) "$base · $lunar" else base
+        } else base
+    }
     val desktopOnline = model.presence == Presence.Online
     val desktopAttention = model.presence == Presence.Attention
     val desktopDotColor = when {
@@ -285,7 +295,27 @@ internal fun WritingHome(
                         color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 108.dp),
+                        modifier = Modifier.widthIn(max = 92.dp),
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        showSearch = !showSearch
+                        if (!showSearch) searchQuery = ""
+                    },
+                shape = CircleShape,
+                color = if (showSearch) colors.primaryContainer else chipBg,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        if (showSearch) Icons.Default.Close else Icons.Outlined.Search,
+                        wording("搜索", "Search"),
+                        Modifier.size(18.dp),
+                        tint = if (showSearch) colors.primary else colors.onSurface,
                     )
                 }
             }
@@ -348,13 +378,13 @@ internal fun WritingHome(
 
                 // #1 OVERLAP STATS (overlaps hero bottom edge at rest, sticks to top on scroll)
                 stickyHeader(key = "overlap-stats") {
-                    val overlapOffset = (-20f * (1f - collapseFraction)).dp
+                    val overlapOffset = (-18f * (1f - collapseFraction)).dp
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .background(colors.background.copy(alpha = 0.94f * collapseFraction))
                             .padding(horizontal = 16.dp)
-                            .padding(top = (6f * collapseFraction).dp, bottom = 10.dp),
+                            .padding(top = (6f * collapseFraction).dp, bottom = 2.dp),
                     ) {
                         OverlapStatsBar(
                             stats = stats,
@@ -365,19 +395,61 @@ internal fun WritingHome(
                 }
 
                 item(key = "controls") {
+                    val draftCount = drafts.size + visibleDesktopDrafts.size
+                    val publishedCount = publishedItems.size
                     Column(
-                        Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        Modifier.padding(horizontal = 18.dp).padding(bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        SegmentedTabs(
-                            items = listOf(
-                                true to wording("已发布", "Published"),
-                                false to wording("草稿", "Drafts"),
-                            ),
-                            selected = published,
-                            onSelect = { published = it },
-                        )
-                        if (published && publishedSites.isNotEmpty()) {
+                        // Unified editorial underline tabs (matches ReadingHome, eliminates segmented-box seam)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val tabItems = listOf(
+                                    true to (if (publishedCount > 0) wording("已发布 $publishedCount", "Published $publishedCount") else wording("已发布", "Published")),
+                                    false to (if (draftCount > 0) wording("草稿 $draftCount", "Drafts $draftCount") else wording("草稿", "Drafts")),
+                                )
+                                tabItems.forEach { (isPub, label) ->
+                                    val selected = published == isPub
+                                    Column(
+                                        Modifier
+                                            .clickable(role = Role.Tab) { published = isPub }
+                                            .padding(top = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Text(
+                                            label,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Box(
+                                            Modifier
+                                                .width(24.dp)
+                                                .height(2.5.dp)
+                                                .background(if (selected) colors.primary else Color.Transparent, CircleShape),
+                                        )
+                                    }
+                                }
+                            }
+                            if (published && activeSite != null) {
+                                Text(
+                                    activeSite,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.primary,
+                                )
+                            }
+                        }
+
+                        // Only show site filter chips when there are 2+ sites to filter between
+                        if (published && publishedSites.size > 1) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -399,10 +471,7 @@ internal fun WritingHome(
                                 }
                             }
                         }
-                        if ((!published && (phoneDrafts.isNotEmpty() || visibleDesktopDrafts.isNotEmpty())) ||
-                            (published && (activePhonePublished.isNotEmpty() || desktopPublished.isNotEmpty())) ||
-                            searchQuery.isNotEmpty()
-                        ) {
+                        if (showSearch || searchQuery.isNotEmpty()) {
                             SearchField(
                                 query = searchQuery,
                                 onQueryChange = { searchQuery = it },
@@ -434,22 +503,6 @@ internal fun WritingHome(
                             Modifier.padding(horizontal = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    activeSite ?: wording("已发布文章", "PUBLISHED"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.onSurfaceVariant,
-                                )
-                                Text(
-                                    wording("${publishedItems.size} 篇", "${publishedItems.size}"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
                             KinCard(contentPadding = PaddingValues(0.dp)) {
                                 publishedItems.forEachIndexed { index, item ->
                                     val dateFlags = if (DateUtils.isToday(item.updatedAt)) DateUtils.FORMAT_SHOW_TIME
@@ -998,22 +1051,12 @@ private fun HeroOverviewSlide(
     onOpenBadges: () -> Unit,
 ) {
     val wording = language()
-    val calendarLabel = daily?.calendarText?.takeIf { it.isNotBlank() }
-        ?: wording("今日写作状态", "TODAY'S STUDIO")
     val dailyQuote = daily?.quote?.takeIf { it.isNotBlank() }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (dailyQuote != null) {
-            // Let the daily illustration breathe; keep only quiet date + editorial quote at bottom
-            Spacer(Modifier.height(34.dp))
-            Text(
-                calendarLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.84f),
-                letterSpacing = 0.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // Pure editorial poster: let the painting breathe, keep only the daily quote at bottom
+            Spacer(Modifier.height(52.dp))
             Text(
                 dailyQuote,
                 style = MaterialTheme.typography.titleMedium.copy(
@@ -1028,7 +1071,7 @@ private fun HeroOverviewSlide(
             )
         } else {
             Text(
-                calendarLabel,
+                wording("今日写作状态", "TODAY'S STUDIO"),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.88f),
                 letterSpacing = 0.5.sp,
@@ -1271,7 +1314,7 @@ private fun OverlapStatsBar(
         modifier = modifier
             .fillMaxWidth()
             .pressScale(interaction, pressedScale = 0.98f)
-            .shadow(12.dp, RoundedCornerShape(16.dp), clip = false)
+            .shadow(5.dp, RoundedCornerShape(16.dp), clip = false)
             .clip(RoundedCornerShape(16.dp))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
