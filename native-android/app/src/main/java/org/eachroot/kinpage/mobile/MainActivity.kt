@@ -289,7 +289,7 @@ private fun WorkspaceDock(
 }
 
 private enum class Page {
-    Home, Settings, Desktops, Pair, Direct, Editor, DesktopArticle, Target, Tasks, Publication, Task, Subscriptions, AddFeed, Entry
+    Home, Settings, Desktops, Pair, Direct, Editor, DesktopArticle, TrophyCabinet, Target, Tasks, Publication, Task, Subscriptions, AddFeed, Entry
 }
 
 private data class Destination(
@@ -541,6 +541,7 @@ private fun KinPageWorkspace(
                                         model = model,
                                         edit = { open(Page.Editor, it) },
                                         openArticle = { open(Page.DesktopArticle, it.articleId) },
+                                        openCabinet = { open(Page.TrophyCabinet) },
                                         desktops = { open(Page.Desktops) },
                                         settings = { open(Page.Settings) },
                                         sheetOpen = sheetOpen,
@@ -583,6 +584,11 @@ private fun KinPageWorkspace(
                                 Page.DesktopArticle -> change.draftId?.let { id ->
                                     DesktopArticleScreen(model, id, goBack)
                                 }
+                                Page.TrophyCabinet -> TrophyCabinetScreen(
+                                    model = model,
+                                    back = goBack,
+                                    compose = { model.createDraft(opened = { open(Page.Editor, it) }) },
+                                )
                                 Page.Target -> change.draftId?.let { id ->
                                     TargetScreen(model, id, goBack, { open(Page.Desktops) }) {
                                         go(Destination(Page.Publication, draftId = id), frame, replace = true)

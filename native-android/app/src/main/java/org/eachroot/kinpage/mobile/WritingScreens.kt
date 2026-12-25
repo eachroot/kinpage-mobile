@@ -109,6 +109,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -120,6 +121,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -150,6 +152,7 @@ internal fun WritingHome(
     model: WorkspaceModel,
     edit: (String) -> Unit,
     openArticle: (DesktopArticle) -> Unit,
+    openCabinet: () -> Unit,
     desktops: () -> Unit,
     settings: () -> Unit,
     sheetOpen: Boolean,
@@ -338,7 +341,7 @@ internal fun WritingHome(
                                 else wording("已经是最后一张", "Already at last")
                             },
                             onFillGap = { model.createDraft(opened = edit) },
-                            onOpenBadges = { onSheetChange(true) },
+                            onOpenBadges = openCabinet,
                         )
                     }
                 }
@@ -356,7 +359,7 @@ internal fun WritingHome(
                         OverlapStatsBar(
                             stats = stats,
                             modifier = Modifier.offset(y = overlapOffset),
-                            onClick = { onSheetChange(!sheetOpen) },
+                            onClick = openCabinet,
                         )
                     }
                 }
@@ -1177,54 +1180,78 @@ private fun EmptyCalendarSlot(isToday: Boolean, onFillGap: () -> Unit) {
 @Composable
 private fun HeroBadgesSlide(stats: WritingStats, onOpenBadges: () -> Unit) {
     val wording = language()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                wording("已解锁 ${stats.unlockedCount}/${stats.badges.size} 枚徽章", "${stats.unlockedCount}/${stats.badges.size} Badges"),
-                style = MaterialTheme.typography.titleMedium,
+                wording("荣誉展柜 · ${stats.unlockedCount}/${stats.badges.size}", "Trophy Case · ${stats.unlockedCount}/${stats.badges.size}"),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                ),
                 color = Color.White,
             )
             Text(
-                wording("全部成就 ›", "View All ›"),
+                wording("详情 ›", "Inspect ›"),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.24f))
+                    .background(Color.White.copy(alpha = 0.22f))
                     .clickable(role = Role.Button, onClick = onOpenBadges)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            stats.badges.take(3).forEach { badge ->
+        // Display ALL 4 sculpted medals on a cohesive trophy shelf
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            stats.badges.forEach { badge ->
+                val shortTitle = when (badge.id) {
+                    BadgeId.ActiveDays -> wording("写作天数", "Days")
+                    BadgeId.Streak -> wording("连续写作", "Streak")
+                    BadgeId.Published -> wording("文章里程", "Posts")
+                    BadgeId.Planet -> wording("星球上线", "Planets")
+                }
                 Column(
                     Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black.copy(alpha = if (badge.unlocked) 0.22f else 0.14f))
+                        .background(Color.Black.copy(alpha = if (badge.unlocked) 0.24f else 0.14f))
                         .clickable(role = Role.Button, onClick = onOpenBadges)
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    BadgeMedalGraphic(badge.id, badge.unlocked, size = 38.dp)
+                    BadgeMedalGraphic(
+                        id = badge.id,
+                        unlocked = badge.unlocked,
+                        size = 46.dp,
+                        tier = badge.tier,
+                        progress = badge.progress,
+                        showRing = true,
+                    )
                     Text(
-                        if (wording.chinese) badge.titleZh else badge.titleEn,
-                        style = MaterialTheme.typography.labelMedium,
+                        shortTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        if (wording.chinese) badge.progressTextZh else badge.progressTextEn,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.8f),
-                        maxLines = 1,
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (badge.unlocked) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.18f),
+                    ) {
+                        Text(
+                            if (badge.unlocked) "Lv.${badge.tier}" else wording(badge.progressTextZh, badge.progressTextEn),
+                            Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = Color.White.copy(alpha = if (badge.unlocked) 1f else 0.78f),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -1307,6 +1334,416 @@ private fun formatCompactNumber(value: Long): String = when {
     value >= 10_000 -> String.format(java.util.Locale.ROOT, "%.1fw", value / 10_000f)
     value >= 1_000 -> String.format(java.util.Locale.ROOT, "%.1fk", value / 1_000f)
     else -> value.toString()
+}
+
+@Composable
+internal fun TrophyCabinetScreen(
+    model: WorkspaceModel,
+    back: () -> Unit,
+    compose: () -> Unit,
+) {
+    val wording = language()
+    val colors = MaterialTheme.colorScheme
+    val dark = isKinPageDark()
+    val stats = remember(model.drafts, model.workspace?.writingStats) {
+        model.workspace?.writingStats ?: computeWritingStats(model.drafts)
+    }
+    val defaultBadgeId = remember(stats.badges) {
+        stats.badges.maxByOrNull { it.tier }?.id ?: stats.badges.firstOrNull()?.id ?: BadgeId.ActiveDays
+    }
+    var selectedId by rememberSaveable { mutableStateOf(defaultBadgeId.name) }
+    var flipTrigger by remember { mutableIntStateOf(0) }
+    val selectedBadge = stats.badges.find { it.id.name == selectedId } ?: stats.badges.first()
+    val selectedAccent = badgeAccentColor(selectedBadge.id)
+    val selectedTierStyle = badgeTierStyle(if (selectedBadge.unlocked) selectedBadge.tier else 0)
+
+    val cabinetBg = if (dark) Color(0xff0b0c10) else Color(0xfff2f2f7)
+    val vitrineBg = if (dark) Color(0xff14161c) else Color(0xff161922)
+    val shelfBg = if (dark) Color(0xff1c1c1e) else Color(0xffffffff)
+    val chipBg = if (dark) Color(0xff2c2c2e) else Color(0xffe5e5ea)
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(cabinetBg),
+    ) {
+        // Floating Cabinet Top Bar
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = back),
+                shape = CircleShape,
+                color = chipBg,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        wording("返回", "Back"),
+                        Modifier.size(22.dp),
+                        tint = colors.onSurface,
+                    )
+                }
+            }
+            Text(
+                wording("荣誉展柜", "Trophy Cabinet"),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = colors.onSurface,
+            )
+            Surface(
+                shape = CircleShape,
+                color = chipBg,
+            ) {
+                Text(
+                    "${stats.unlockedCount}/${stats.badges.size}",
+                    Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+            }
+        }
+
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // 3D Interactive Museum Display Vitrine
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(16.dp, RoundedCornerShape(28.dp), clip = false),
+                shape = RoundedCornerShape(28.dp),
+                color = vitrineBg,
+                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.10f)),
+            ) {
+                Box(Modifier.fillMaxWidth()) {
+                    // Overhead museum spotlight cone
+                    Canvas(Modifier.matchParentSize()) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    selectedAccent.copy(alpha = if (selectedBadge.unlocked) 0.28f else 0.10f),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(size.width / 2f, size.height * 0.34f),
+                                radius = size.width * 0.56f,
+                            ),
+                            radius = size.width * 0.56f,
+                            center = Offset(size.width / 2f, size.height * 0.34f),
+                        )
+                    }
+
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selectedBadge.unlocked) selectedAccent.copy(alpha = 0.24f)
+                                else Color.White.copy(alpha = 0.10f),
+                            ) {
+                                Text(
+                                    if (selectedBadge.unlocked) "Lv.${selectedBadge.tier} · ${wording(selectedTierStyle.labelZh, selectedTierStyle.labelEn)}"
+                                    else wording("未解锁", "Locked"),
+                                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selectedBadge.unlocked) selectedTierStyle.rimLight else Color.White.copy(alpha = 0.7f),
+                                )
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) { flipTrigger++ },
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.12f),
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Default.Refresh, null, Modifier.size(13.dp), tint = Color.White.copy(alpha = 0.85f))
+                                    Text(
+                                        wording("翻转背面", "Flip"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.88f),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Interactive 360° rotatable & tiltable 3D Windows PNG medal with 7-layer metallic thickness
+                        InteractiveMedal3D(
+                            badge = selectedBadge,
+                            size = 180.dp,
+                            flipTrigger = flipTrigger,
+                        )
+
+                        Text(
+                            wording(
+                                "拖动 360° 旋转 · 点按翻面 · ${badgeAchievementCode(selectedBadge)}",
+                                "Drag 360° · Tap to flip · ${badgeAchievementCode(selectedBadge)}",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.56f),
+                        )
+
+                        // Title & description
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                wording(selectedBadge.titleZh, selectedBadge.titleEn),
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = Color.White,
+                            )
+                            Text(
+                                "${wording(selectedBadge.descZh, selectedBadge.descEn)} · ${wording(selectedBadge.progressTextZh, selectedBadge.progressTextEn)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.72f),
+                            )
+                        }
+
+                        // Milestone Tier Stepper Track inside the vitrine
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            selectedBadge.id.goals.forEachIndexed { idx, goal ->
+                                val reached = selectedBadge.value >= goal
+                                val isNext = !reached && (idx == 0 || selectedBadge.value >= selectedBadge.id.goals[idx - 1])
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(if (isNext) 22.dp else 18.dp)
+                                            .background(
+                                                when {
+                                                    reached -> selectedAccent
+                                                    isNext -> selectedAccent.copy(alpha = 0.28f)
+                                                    else -> Color.White.copy(alpha = 0.12f)
+                                                },
+                                                CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (reached) {
+                                            Icon(Icons.Default.Check, null, Modifier.size(11.dp), tint = Color.White)
+                                        } else {
+                                            Box(
+                                                Modifier
+                                                    .size(5.dp)
+                                                    .background(
+                                                        if (isNext) Color.White else Color.White.copy(alpha = 0.35f),
+                                                        CircleShape,
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        goal.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        fontWeight = if (reached || isNext) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (reached) selectedTierStyle.rimLight
+                                        else if (isNext) Color.White
+                                        else Color.White.copy(alpha = 0.45f),
+                                    )
+                                }
+                                if (idx < selectedBadge.id.goals.lastIndex) {
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .padding(bottom = 16.dp, start = 4.dp, end = 4.dp)
+                                            .height(2.dp)
+                                            .background(
+                                                if (selectedBadge.value >= selectedBadge.id.goals[idx + 1]) selectedAccent
+                                                else Color.White.copy(alpha = 0.14f),
+                                                CircleShape,
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Glass-Shelf Collectible Display Case (2x2 illuminated pedestals)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = shelfBg,
+                border = BorderStroke(0.5.dp, colors.outlineVariant),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    val trophy = remember(stats.badges) { writingTrophyRank(stats.badges) }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Image(
+                                painter = painterResource(trophy.drawableRes),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .graphicsLayer { alpha = if (trophy.unlocked) 1f else 0.45f },
+                            )
+                            Column {
+                                Text(
+                                    wording(trophy.titleZh, trophy.titleEn),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onSurface,
+                                )
+                                Text(
+                                    wording(
+                                        "活跃 ${stats.activeDaysCount} 天 · 累计 ${formatCompactNumber(stats.totalChars)} 字",
+                                        "${stats.activeDaysCount}d · ${formatCompactNumber(stats.totalChars)} chars",
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Text(
+                            wording("总段位 ${trophy.totalTier}", "Rank ${trophy.totalTier}"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                        )
+                    }
+
+                    stats.badges.chunked(2).forEachIndexed { shelfIndex, shelfBadges ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                shelfBadges.forEach { badge ->
+                                    val active = badge.id == selectedBadge.id
+                                    val accent = badgeAccentColor(badge.id)
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable(role = Role.Tab) {
+                                                selectedId = badge.id.name
+                                                flipTrigger = 0
+                                            },
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = if (active) accent.copy(alpha = 0.11f) else colors.background,
+                                        border = BorderStroke(
+                                            if (active) 1.4.dp else 0.5.dp,
+                                            if (active) accent else colors.outlineVariant,
+                                        ),
+                                    ) {
+                                        Column(
+                                            Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            BadgeMedalGraphic(
+                                                id = badge.id,
+                                                unlocked = badge.unlocked,
+                                                size = 64.dp,
+                                                tier = badge.tier,
+                                                progress = badge.progress,
+                                                showRing = false,
+                                                valueCount = if (badge.unlocked) badge.value else null,
+                                            )
+                                            Text(
+                                                wording(badge.titleZh, badge.titleEn),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = if (active) accent else colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                (if (badge.unlocked) "Lv.${badge.tier} · " else "") +
+                                                    wording(badge.progressTextZh, badge.progressTextEn),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            // Subtle glass shelf ledge highlight
+                            if (shelfIndex == 0) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    Color.Transparent,
+                                                    colors.outlineVariant,
+                                                    colors.outlineVariant,
+                                                    Color.Transparent,
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = compose,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                shape = CircleShape,
+            ) {
+                Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                Text(wording("继续写作，解锁下一段位", "Write to unlock next tier"), Modifier.padding(start = 6.dp))
+            }
+        }
+    }
 }
 
 @Composable
@@ -1394,19 +1831,208 @@ private fun ScrimlessAchievementsSheet(
                 }
             }
 
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 310.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            val defaultBadgeId = remember(stats.badges) {
+                stats.badges.maxByOrNull { it.tier }?.id ?: stats.badges.firstOrNull()?.id ?: BadgeId.ActiveDays
+            }
+            var selectedId by rememberSaveable { mutableStateOf(defaultBadgeId.name) }
+            val selectedBadge = stats.badges.find { it.id.name == selectedId } ?: stats.badges.first()
+            val selectedAccent = badgeAccentColor(selectedBadge.id)
+            val selectedTierStyle = badgeTierStyle(if (selectedBadge.unlocked) selectedBadge.tier else 0)
+
+            // Interactive Featured Collectible Spotlight
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = if (selectedBadge.unlocked) selectedAccent.copy(alpha = 0.08f) else colors.background,
+                border = BorderStroke(
+                    0.5.dp,
+                    if (selectedBadge.unlocked) selectedAccent.copy(alpha = 0.26f) else colors.outlineVariant,
+                ),
             ) {
-                stats.badges.chunked(2).forEach { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { badge ->
-                            BadgeTile(badge, Modifier.weight(1f))
+                AnimatedContent(
+                    targetState = selectedBadge,
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+                    label = "badge spotlight",
+                ) { badge ->
+                    val accent = badgeAccentColor(badge.id)
+                    val tierStyle = badgeTierStyle(if (badge.unlocked) badge.tier else 0)
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BadgeMedalGraphic(
+                                id = badge.id,
+                                unlocked = badge.unlocked,
+                                size = 82.dp,
+                                tier = badge.tier,
+                                progress = badge.progress,
+                                showRing = true,
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (badge.unlocked) accent.copy(alpha = 0.16f) else colors.surfaceContainer,
+                                    ) {
+                                        Text(
+                                            if (badge.unlocked) "Lv.${badge.tier} · ${wording(tierStyle.labelZh, tierStyle.labelEn)}"
+                                            else wording("未解锁", "Locked"),
+                                            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (badge.unlocked) accent else colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        wording(badge.progressTextZh, badge.progressTextEn),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    wording(badge.titleZh, badge.titleEn),
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = FontFamily.Serif,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = colors.onSurface,
+                                )
+                                Text(
+                                    wording(badge.descZh, badge.descEn),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+
+                        // Milestone Tier Stepper Track (shows all tier goals e.g. 1 · 5 · 20 · 50 · 100)
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            badge.id.goals.forEachIndexed { idx, goal ->
+                                val reached = badge.value >= goal
+                                val isNext = !reached && (idx == 0 || badge.value >= badge.id.goals[idx - 1])
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(if (isNext) 22.dp else 18.dp)
+                                            .background(
+                                                when {
+                                                    reached -> accent
+                                                    isNext -> accent.copy(alpha = 0.18f)
+                                                    else -> colors.surfaceContainer
+                                                },
+                                                CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (reached) {
+                                            Icon(Icons.Default.Check, null, Modifier.size(11.dp), tint = Color.White)
+                                        } else {
+                                            Box(
+                                                Modifier
+                                                    .size(5.dp)
+                                                    .background(
+                                                        if (isNext) accent else colors.outline.copy(alpha = 0.5f),
+                                                        CircleShape,
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        goal.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        fontWeight = if (reached || isNext) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (reached) accent else if (isNext) colors.onSurface else colors.onSurfaceVariant,
+                                    )
+                                }
+                                if (idx < badge.id.goals.lastIndex) {
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .padding(bottom = 14.dp, start = 4.dp, end = 4.dp)
+                                            .height(2.dp)
+                                            .background(
+                                                if (badge.value >= badge.id.goals[idx + 1]) accent
+                                                else colors.surfaceContainer,
+                                                CircleShape,
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4-Medal Collectible Shelf (tap any medal to inspect)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                stats.badges.forEach { badge ->
+                    val active = badge.id == selectedBadge.id
+                    val accent = badgeAccentColor(badge.id)
+                    val shortTitle = when (badge.id) {
+                        BadgeId.ActiveDays -> wording("写作天数", "Days")
+                        BadgeId.Streak -> wording("连续写作", "Streak")
+                        BadgeId.Published -> wording("文章里程", "Posts")
+                        BadgeId.Planet -> wording("星球上线", "Planets")
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(role = Role.Tab) { selectedId = badge.id.name },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (active) accent.copy(alpha = 0.12f) else colors.background,
+                        border = BorderStroke(
+                            if (active) 1.2.dp else 0.5.dp,
+                            if (active) accent else colors.outlineVariant,
+                        ),
+                    ) {
+                        Column(
+                            Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            BadgeMedalGraphic(
+                                id = badge.id,
+                                unlocked = badge.unlocked,
+                                size = 44.dp,
+                                tier = badge.tier,
+                                progress = badge.progress,
+                                showRing = true,
+                            )
+                            Text(
+                                shortTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) accent else colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                if (badge.unlocked) "Lv.${badge.tier}" else wording(badge.progressTextZh, badge.progressTextEn),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
