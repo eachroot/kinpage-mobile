@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,14 +79,16 @@ internal fun TasksScreen(
     val latestVerified = rows.firstOrNull { taskResult(it, model, wording).success }
 
     if (back == null) {
-        // Editorial Masthead (visually unified with WritingHome & ReadingHome)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
-        ) {
+        // Editorial Masthead (centered to match 680dp content column on widescreen)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     wording("站点发布", "SITE CONSOLE"),
@@ -148,6 +151,7 @@ internal fun TasksScreen(
                     }
                 }
             }
+        }
         }
     } else {
         PageHeader(wording("发布任务", "Publish Tasks"), back) {

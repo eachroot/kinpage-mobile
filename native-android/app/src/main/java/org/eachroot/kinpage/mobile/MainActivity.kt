@@ -28,10 +28,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -533,8 +536,12 @@ private fun KinPageWorkspace(
         },
     ) { insets ->
         Box(Modifier.fillMaxSize()) {
+            val layoutDirection = LocalLayoutDirection.current
             val contentPadding = if (useFullBleedTop) {
-                androidx.compose.foundation.layout.PaddingValues(
+                PaddingValues(
+                    start = insets.calculateStartPadding(layoutDirection),
+                    top = 0.dp,
+                    end = insets.calculateEndPadding(layoutDirection),
                     bottom = insets.calculateBottomPadding(),
                 )
             } else insets

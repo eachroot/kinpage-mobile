@@ -153,14 +153,16 @@ internal fun ReadingHome(
     val todayKicker = remember(wording.chinese) { formatMastheadDate(wording) }
 
     Column(Modifier.fillMaxSize().background(paperBg)) {
-        // Editorial Magazine Masthead
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 22.dp, end = 18.dp, top = 14.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
-        ) {
+        // Editorial Magazine Masthead (centered to match 680dp content column on widescreen)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
+                    .padding(start = 22.dp, end = 18.dp, top = 14.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     todayKicker,
@@ -238,16 +240,19 @@ internal fun ReadingHome(
                 }
             }
         }
+        }
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
 
-        // Editorial underline filter bar + Mark All Read
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // Editorial underline filter bar + Mark All Read (aligned with 680dp column)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 val tabs = listOf(
                     ReadingFilter.All to wording("精选", "All"),
@@ -291,6 +296,7 @@ internal fun ReadingHome(
                     )
                 }
             }
+        }
         }
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
 
@@ -954,7 +960,7 @@ private fun EditorialArticleReader(
     val inkPrimary = colors.onSurface
     val inkMuted = colors.onSurfaceVariant
     val chipBg = if (dark) Color(0xff2c2c2e) else Color(0xfff2f2f7)
-    val pillBg = if (dark) Color(0xff1c1c1e).copy(alpha = 0.95f) else Color(0xfff2f2f7).copy(alpha = 0.96f)
+    val pillBg = if (dark) Color(0xff1c1c1e) else Color(0xffffffff)
     val hairline = colors.outlineVariant
     val ctaBg = if (dark) Color(0xffffffff) else Color(0xff111315)
     val ctaInk = if (dark) Color(0xff111315) else Color(0xffffffff)
@@ -968,96 +974,96 @@ private fun EditorialArticleReader(
     val topBtnInk = if (overCover) Color.White else inkPrimary
 
     Box(Modifier.fillMaxSize().background(paperBg)) {
-        // Full-bleed editorial reading canvas
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Column(
-                Modifier
-                    .widthIn(max = 680.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(scrollState)
-                    .padding(bottom = 104.dp),
-            ) {
-                if (!available) {
-                    Box(Modifier.padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
-                        EmptyPanel(
-                            title = wording("这篇文章无法打开", "This Article Is Unavailable"),
-                            body = wording("文章可能已被移除或尚未同步。", "The article may have been removed or not synced yet."),
+        // Full-bleed editorial reading canvas (cover spans 100% width; prose centers in 680dp)
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(bottom = 104.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (!available) {
+                Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
+                    EmptyPanel(
+                        title = wording("这篇文章无法打开", "This Article Is Unavailable"),
+                        body = wording("文章可能已被移除或尚未同步。", "The article may have been removed or not synced yet."),
+                    )
+                }
+            } else {
+                // Full-bleed atmospheric cover header (bleeds 100% width behind status bar)
+                val readerCoverUrl = remember(body, url) { extractLeadImageUrl(body.orEmpty(), url) }
+                val readerCoverBitmap by rememberRemoteImageBitmap(readerCoverUrl)
+                Box(Modifier.fillMaxWidth().height(248.dp)) {
+                    if (readerCoverBitmap != null) {
+                        Image(
+                            bitmap = readerCoverBitmap!!,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
                         )
-                    }
-                } else {
-                    // Full-bleed atmospheric cover header (bleeds behind status bar)
-                    val readerCoverUrl = remember(body, url) { extractLeadImageUrl(body.orEmpty(), url) }
-                    val readerCoverBitmap by rememberRemoteImageBitmap(readerCoverUrl)
-                    Box(Modifier.fillMaxWidth().height(248.dp)) {
-                        if (readerCoverBitmap != null) {
-                            Image(
-                                bitmap = readerCoverBitmap!!,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.Black.copy(alpha = 0.34f), Color.Transparent),
-                                        ),
-                                    ),
-                            )
-                        } else {
-                            Canvas(Modifier.fillMaxSize()) {
-                            val w = size.width
-                            val h = size.height
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(Color(0xff102542), Color(0xff22577a), Color(0xff4ea8de)),
-                                    start = Offset(0f, 0f),
-                                    end = Offset(w, h),
-                                ),
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.11f),
-                                radius = w * 0.20f,
-                                center = Offset(w * 0.80f, h * 0.28f),
-                            )
-                            drawCircle(
-                                color = Color(0xffffd166).copy(alpha = 0.22f),
-                                radius = w * 0.10f,
-                                center = Offset(w * 0.80f, h * 0.28f),
-                            )
-                            val ridge = Path().apply {
-                                moveTo(0f, h * 0.72f)
-                                quadraticTo(w * 0.30f, h * 0.50f, w * 0.58f, h * 0.68f)
-                                quadraticTo(w * 0.82f, h * 0.80f, w, h * 0.58f)
-                                lineTo(w, h)
-                                lineTo(0f, h)
-                                close()
-                            }
-                            drawPath(ridge, Color(0xff0b1a2e).copy(alpha = 0.52f))
-                        }
-                        }
-                        // Soft vertical melt gradient into exact paperBg
                         Box(
                             Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(124.dp)
+                                .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color.Transparent, paperBg.copy(alpha = 0.72f), paperBg),
+                                        listOf(Color.Black.copy(alpha = 0.34f), Color.Transparent),
                                     ),
                                 ),
                         )
+                    } else {
+                        Canvas(Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(Color(0xff102542), Color(0xff22577a), Color(0xff4ea8de)),
+                                start = Offset(0f, 0f),
+                                end = Offset(w, h),
+                            ),
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.11f),
+                            radius = w * 0.20f,
+                            center = Offset(w * 0.80f, h * 0.28f),
+                        )
+                        drawCircle(
+                            color = Color(0xffffd166).copy(alpha = 0.22f),
+                            radius = w * 0.10f,
+                            center = Offset(w * 0.80f, h * 0.28f),
+                        )
+                        val ridge = Path().apply {
+                            moveTo(0f, h * 0.72f)
+                            quadraticTo(w * 0.30f, h * 0.50f, w * 0.58f, h * 0.68f)
+                            quadraticTo(w * 0.82f, h * 0.80f, w, h * 0.58f)
+                            lineTo(w, h)
+                            lineTo(0f, h)
+                            close()
+                        }
+                        drawPath(ridge, Color(0xff0b1a2e).copy(alpha = 0.52f))
                     }
-
-                    // Article header + prose
-                    Column(
+                    }
+                    // Soft vertical melt gradient into exact paperBg
+                    Box(
                         Modifier
+                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
+                            .height(124.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, paperBg.copy(alpha = 0.72f), paperBg),
+                                ),
+                            ),
+                    )
+                }
+
+                // Centered article header + prose
+                Column(
+                    Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                         val readMins = (body.orEmpty().trim().length / 320).coerceAtLeast(1)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1147,7 +1153,6 @@ private fun EditorialArticleReader(
                     }
                 }
             }
-        }
 
         // Floating glass top controls over cover (adapt smoothly when scrolled past cover)
         Row(

@@ -278,12 +278,12 @@ internal fun WritingHome(
     }
 
     Box(Modifier.fillMaxSize().background(paperBg)) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxSize(),
-                contentPadding = PaddingValues(bottom = if (sheetOpen) 340.dp else 108.dp),
-            ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            contentPadding = PaddingValues(bottom = if (sheetOpen) 340.dp else 108.dp),
+        ) {
                 // Full-bleed Magazine Cover Hero (Edge-to-Edge painting + floating masthead + integrated stats strip)
                 item(key = "hero") {
                     SwipeableHeroCard(
@@ -407,7 +407,7 @@ internal fun WritingHome(
                     val draftCount = drafts.size + visibleDesktopDrafts.size
                     val publishedCount = publishedItems.size
                     Column(
-                        Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 8.dp),
+                        Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         // Unified editorial underline tabs + quiet stats shortcut
@@ -495,7 +495,7 @@ internal fun WritingHome(
                 val isListEmpty = if (published) publishedItems.isEmpty() else (drafts.isEmpty() && visibleDesktopDrafts.isEmpty())
                 if (isListEmpty) {
                     item(key = "empty") {
-                        Box(Modifier.padding(horizontal = 20.dp)) {
+                        Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
                             if (published) EmptyPanel(
                                 title = wording("还没有发布记录", "No published articles"),
                                 body = wording("从手机或已连接桌面发布的文章都会汇总在这里。", "Articles published from this phone or your paired desktop appear here."),
@@ -510,7 +510,7 @@ internal fun WritingHome(
                 } else if (published) {
                     // Borderless Editorial Publication Stream: Lead Story (index 0) + crisp hairline rows
                     item(key = "published-list") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
                             publishedItems.forEachIndexed { index, item ->
                                 val isLead = index == 0 && query.isEmpty()
                                 val dateFlags = if (DateUtils.isToday(item.updatedAt)) DateUtils.FORMAT_SHOW_TIME
@@ -581,7 +581,7 @@ internal fun WritingHome(
                 } else {
                     item(key = "draft-list") {
                         Column(
-                            Modifier.padding(horizontal = 16.dp),
+                            Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(
@@ -770,7 +770,6 @@ internal fun WritingHome(
                     }
                 }
             }
-        }
 
         // #3 SCRIMLESS SHEET — no dark overlay, background stays bright & scrollable, drag > 40dp to dismiss
         AnimatedVisibility(
@@ -958,13 +957,16 @@ private fun SwipeableHeroCard(
                 ),
         )
 
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        // Full-bleed edge-to-edge cover; center inner masthead & quote at max 720dp on widescreen
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 26.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
             masthead()
 
             FlowRow(
@@ -1084,6 +1086,7 @@ private fun SwipeableHeroCard(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -1458,10 +1461,12 @@ internal fun TrophyCabinetScreen(
         Modifier
             .fillMaxSize()
             .background(cabinetBg),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Floating Cabinet Top Bar (full-bleed museum dark hall)
+        // Floating Cabinet Top Bar (full-bleed museum dark hall, centered on widescreen)
         Row(
             Modifier
+                .widthIn(max = 760.dp)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -1510,6 +1515,7 @@ internal fun TrophyCabinetScreen(
         Column(
             Modifier
                 .weight(1f)
+                .widthIn(max = 760.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
@@ -2331,10 +2337,12 @@ internal fun ColumnScope.DraftScreen(
         Modifier
             .fillMaxSize()
             .background(canvasBg),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Minimal floating top bar: circular back (<), subtle status pill, circular menu (≡)
         Row(
             Modifier
+                .widthIn(max = 720.dp)
                 .fillMaxWidth()
                 .graphicsLayer { alpha = chromeAlpha }
                 .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -2436,10 +2444,11 @@ internal fun ColumnScope.DraftScreen(
         }
         val siteLabel = draft.siteName ?: model.activeDevice?.name ?: wording("本地草稿", "LOCAL DRAFT")
 
-        // Full-bleed open editorial canvas
+        // Full-bleed open editorial canvas (centered at max 720dp for comfortable line length on widescreen)
         Column(
             Modifier
                 .weight(1f)
+                .widthIn(max = 720.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp),
@@ -2653,9 +2662,10 @@ internal fun ColumnScope.DraftScreen(
             }
         }
 
-        // Bottom floating pill dock area
+        // Bottom floating pill dock area (centered at max 720dp on widescreen)
         Column(
             Modifier
+                .widthIn(max = 720.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
