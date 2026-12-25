@@ -71,7 +71,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,6 +102,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import java.util.UUID
 
+@Immutable
 internal data class IncomingShare(val subject: String, val text: String)
 
 class MainActivity : ComponentActivity() {
@@ -307,6 +310,7 @@ private enum class Page {
     Home, Settings, Desktops, Pair, Direct, Editor, DesktopArticle, TrophyCabinet, Target, Tasks, Publication, Task, Subscriptions, AddFeed, Entry
 }
 
+@Immutable
 private data class Destination(
     val page: Page,
     val draftId: String? = null,
@@ -314,11 +318,13 @@ private data class Destination(
     val article: EntryRef? = null,
 )
 
+@Immutable
 private data class PageEntry(
     val destination: Destination,
     val id: String = UUID.randomUUID().toString(),
 )
 
+@Immutable
 private data class VisiblePage(val entry: PageEntry, val tab: HomeTab, val depth: Int) {
     val key: String get() = if (entry.destination.page == Page.Home) "${entry.id}/${tab.name}" else entry.id
 }
@@ -476,12 +482,18 @@ private fun KinPageWorkspace(
     LaunchedEffect(observedTarget) { model.openTask(observedTarget) }
     BackHandler(stack.size > 1) { back() }
 
-    val writingAttention = model.taskRows.any { row ->
-        val status = row.task?.status
-        row.local?.blocked != null || status == TaskStatus.failed ||
-            (status != null && !status.finished) || (row.local != null && status == null)
+    val writingAttention by remember(model) {
+        derivedStateOf {
+            model.taskRows.any { row ->
+                val status = row.task?.status
+                row.local?.blocked != null || status == TaskStatus.failed ||
+                    (status != null && !status.finished) || (row.local != null && status == null)
+            }
+        }
     }
-    val hasUnread = model.entries.any { !it.read }
+    val hasUnread by remember(model) {
+        derivedStateOf { model.entries.any { !it.read } }
+    }
 
     var dockAutoHidden by remember { mutableStateOf(false) }
     var readerOverCover by remember { mutableStateOf(true) }

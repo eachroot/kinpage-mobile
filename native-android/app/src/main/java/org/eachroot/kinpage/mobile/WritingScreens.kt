@@ -95,6 +95,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -176,12 +177,12 @@ internal fun WritingHome(
     var heroPage by rememberSaveable { mutableIntStateOf(0) }
     var edgeHint by remember { mutableStateOf<String?>(null) }
 
-    val phoneDrafts = model.drafts.filter { it.publishedAt == null }
-    val phonePublished = model.drafts.filter { it.publishedAt != null }
+    val phoneDrafts = remember(model.drafts) { model.drafts.filter { it.publishedAt == null } }
+    val phonePublished = remember(model.drafts) { model.drafts.filter { it.publishedAt != null } }
     val authoritativeDesktop = model.workspace?.supportsArticles == true
     val desktopLiveArticles = if (authoritativeDesktop) model.desktopArticles else emptyList()
-    val desktopPublished = desktopLiveArticles.filter { it.status == DesktopArticleStatus.published }
-    val desktopDrafts = desktopLiveArticles.filter { it.status == DesktopArticleStatus.draft }
+    val desktopPublished = remember(desktopLiveArticles) { desktopLiveArticles.filter { it.status == DesktopArticleStatus.published } }
+    val desktopDrafts = remember(desktopLiveArticles) { desktopLiveArticles.filter { it.status == DesktopArticleStatus.draft } }
     val desktopLiveIds = remember(desktopLiveArticles) { desktopLiveArticles.map(DesktopArticle::articleId).toSet() }
     val activePhonePublished = remember(phonePublished, authoritativeDesktop, desktopLiveIds) {
         if (!authoritativeDesktop) phonePublished
@@ -194,8 +195,10 @@ internal fun WritingHome(
     }
     val activeSite = selectedSite?.takeIf { it in publishedSites }
     val query = searchQuery.trim()
-    val drafts = if (query.isEmpty()) phoneDrafts else phoneDrafts.filter { d ->
-        d.title.contains(query, ignoreCase = true) || d.preview.contains(query, ignoreCase = true)
+    val drafts = remember(phoneDrafts, query) {
+        if (query.isEmpty()) phoneDrafts else phoneDrafts.filter { d ->
+            d.title.contains(query, ignoreCase = true) || d.preview.contains(query, ignoreCase = true)
+        }
     }
     val visibleDesktopDrafts = remember(desktopDrafts, phoneDrafts, query) {
         val localIds = phoneDrafts.mapNotNull { uuid(it.id) }.toSet()
@@ -853,6 +856,7 @@ internal fun WritingHome(
     }
 }
 
+@Immutable
 private sealed interface PublishedFeedItem {
     val title: String
     val preview: String

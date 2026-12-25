@@ -1,5 +1,6 @@
 package org.eachroot.kinpage.mobile
 
+import androidx.compose.runtime.Immutable
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
@@ -25,6 +26,7 @@ internal enum class DohProvider(
     Custom(null, emptyList()),
 }
 
+@Immutable
 internal data class DohConfig(
     val provider: DohProvider = DohProvider.Off,
     val customUrl: String = "",

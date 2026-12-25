@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -285,6 +286,7 @@ internal fun badgeAccentColor(id: BadgeId): Color = when (id) {
     BadgeId.Planet -> Color(0xff16a34a)
 }
 
+@Immutable
 internal data class MedalArtworkSet(
     val front: ImageBitmap,
     val rim: ImageBitmap,
@@ -391,6 +393,7 @@ internal fun rememberMedalArtwork(id: BadgeId): MedalArtworkSet? {
     return art
 }
 
+@Immutable
 internal data class TrophyRankInfo(
     val drawableRes: Int,
     val titleZh: String,
@@ -428,6 +431,7 @@ internal fun badgeAchievementCode(badge: WritingBadge): String {
     return "KP-$prefix-L${badge.tier}-${badge.value.toString().padStart(2, '0')}"
 }
 
+@Immutable
 internal data class BadgeTierStyle(
     val rimLight: Color,
     val rimDark: Color,

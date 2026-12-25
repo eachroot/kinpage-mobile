@@ -1,5 +1,6 @@
 package org.eachroot.kinpage.mobile
 
+import androidx.compose.runtime.Immutable
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -11,6 +12,7 @@ internal fun englishWritingHeadline(published: Boolean, count: Int): String {
     return if (count == 1) "1 $label" else "$count ${label}s"
 }
 
+@Immutable
 internal data class CalendarDayCell(
     val date: LocalDate,
     val count: Int,
@@ -32,6 +34,7 @@ internal enum class BadgeId(
     Planet("planet", "星球上线纪念", "Live Planets", listOf(1, 3, 5, 10)),
 }
 
+@Immutable
 internal data class WritingBadge(
     val id: BadgeId,
     val value: Int,
@@ -59,6 +62,7 @@ internal data class WritingBadge(
     val progressTextEn get() = if (nextGoal == 0) "Max tier" else "$value/$nextGoal"
 }
 
+@Immutable
 internal data class WritingStats(
     val totalChars: Long,
     val totalDrafts: Int,
