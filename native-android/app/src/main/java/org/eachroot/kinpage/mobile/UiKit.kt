@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.ui.graphics.SolidColor
@@ -399,38 +400,38 @@ internal fun PageHeader(
                             .heightIn(min = 52.dp)
                             .padding(horizontal = 6.dp),
                     ) {
-                        Row(
-                            Modifier
+                        Surface(
+                            modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(role = Role.Button, onClick = back)
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                .padding(start = 10.dp)
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = back),
+                            shape = CircleShape,
+                            color = colors.surfaceContainer,
                         ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                wording("返回", "Back"),
-                                Modifier.size(20.dp),
-                                tint = colors.primary,
-                            )
-                            Text(
-                                wording("返回", "Back"),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = colors.primary,
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    wording("返回", "Back"),
+                                    Modifier.size(22.dp),
+                                    tint = colors.onSurface,
+                                )
+                            }
                         }
                         Column(
                             Modifier
                                 .align(Alignment.Center)
-                                .widthIn(max = 200.dp)
+                                .widthIn(max = 210.dp)
                                 .padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
                                 title,
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                ),
                                 color = colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

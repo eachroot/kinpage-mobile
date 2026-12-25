@@ -23,8 +23,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -54,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -69,6 +74,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -117,6 +125,7 @@ internal fun ReadingHome(
     add: () -> Unit,
     subscriptions: () -> Unit,
     settings: () -> Unit,
+    onDockHiddenChange: (Boolean) -> Unit = {},
     open: (EntryRef) -> Unit,
 ) {
     val wording = language()
@@ -191,25 +200,6 @@ internal fun ReadingHome(
                             Modifier.size(18.dp),
                             tint = if (showSearch) colors.primary else inkPrimary,
                         )
-                    }
-                }
-                if (model.sources.isNotEmpty()) {
-                    Surface(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = !model.readingBusy, role = Role.Button, onClick = model::refreshFeeds),
-                        shape = CircleShape,
-                        color = chipBg,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                wording("刷新订阅", "Refresh subscriptions"),
-                                Modifier.size(18.dp),
-                                tint = inkPrimary,
-                            )
-                        }
                     }
                 }
                 Surface(
@@ -304,10 +294,20 @@ internal fun ReadingHome(
         }
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
 
+        val dockScrollConnection = remember {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (available.y < -12f) onDockHiddenChange(true)
+                    else if (available.y > 12f) onDockHiddenChange(false)
+                    return Offset.Zero
+                }
+            }
+        }
+
         PullToRefreshBox(
             isRefreshing = model.readingBusy,
             onRefresh = { if (model.sources.isNotEmpty()) model.refreshFeeds() },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection),
         ) {
             PaperList(bottomSpace = 108.dp, spacing = 12.dp) {
                 if (showSearch || searchQuery.isNotEmpty()) item {
@@ -837,7 +837,13 @@ internal fun AddFeedScreen(model: WorkspaceModel, back: () -> Unit, initialUrl: 
 }
 
 @Composable
-internal fun ColumnScope.EntryScreen(model: WorkspaceModel, source: String?, id: String?, back: () -> Unit) {
+internal fun ColumnScope.EntryScreen(
+    model: WorkspaceModel,
+    source: String?,
+    id: String?,
+    back: () -> Unit,
+    onOverCoverChange: (Boolean) -> Unit = {},
+) {
     val item = model.entry?.takeIf { it.ref.id == id && it.ref.subscriptionId == source }
     EditorialArticleReader(
         source = item?.source,
@@ -852,6 +858,7 @@ internal fun ColumnScope.EntryScreen(model: WorkspaceModel, source: String?, id:
             "This feed provides a link only. Open the original page below.",
         ),
         back = back,
+        onOverCoverChange = onOverCoverChange,
         starred = item?.starred,
         onToggleStar = item?.let { entry -> { model.setStarred(entry) } },
         onMarkUnread = item?.let { entry -> { model.markUnread(entry, back) } },
@@ -859,7 +866,12 @@ internal fun ColumnScope.EntryScreen(model: WorkspaceModel, source: String?, id:
 }
 
 @Composable
-internal fun ColumnScope.DesktopArticleScreen(model: WorkspaceModel, articleId: String, back: () -> Unit) {
+internal fun ColumnScope.DesktopArticleScreen(
+    model: WorkspaceModel,
+    articleId: String,
+    back: () -> Unit,
+    onOverCoverChange: (Boolean) -> Unit = {},
+) {
     val wording = language()
     val article = model.desktopArticles.find { it.articleId == articleId }
     // Check if we already have the full body from desktop sync or a matching subscribed Reading entry
@@ -909,6 +921,7 @@ internal fun ColumnScope.DesktopArticleScreen(model: WorkspaceModel, articleId: 
             "Full article body could not be loaded right now. Open the original page below.",
         ),
         back = back,
+        onOverCoverChange = onOverCoverChange,
     )
 }
 
@@ -923,6 +936,7 @@ private fun EditorialArticleReader(
     loadingBody: Boolean,
     emptyBodyHint: String,
     back: () -> Unit,
+    onOverCoverChange: (Boolean) -> Unit = {},
     starred: Boolean? = null,
     onToggleStar: (() -> Unit)? = null,
     onMarkUnread: (() -> Unit)? = null,
@@ -949,6 +963,7 @@ private fun EditorialArticleReader(
         (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f)
     } else 0f
     val overCover = available && scrollState.value < 220
+    LaunchedEffect(overCover) { onOverCoverChange(overCover) }
     val topBtnBg = if (overCover) Color.Black.copy(alpha = 0.30f) else chipBg
     val topBtnInk = if (overCover) Color.White else inkPrimary
 
@@ -970,10 +985,10 @@ private fun EditorialArticleReader(
                         )
                     }
                 } else {
-                    // Full-bleed atmospheric cover header (uses article lead image when available)
+                    // Full-bleed atmospheric cover header (bleeds behind status bar)
                     val readerCoverUrl = remember(body, url) { extractLeadImageUrl(body.orEmpty(), url) }
                     val readerCoverBitmap by rememberRemoteImageBitmap(readerCoverUrl)
-                    Box(Modifier.fillMaxWidth().height(216.dp)) {
+                    Box(Modifier.fillMaxWidth().height(248.dp)) {
                         if (readerCoverBitmap != null) {
                             Image(
                                 bitmap = readerCoverBitmap!!,
@@ -1140,7 +1155,8 @@ private fun EditorialArticleReader(
                 .align(Alignment.TopCenter)
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1310,6 +1326,27 @@ private fun EditorialArticleReader(
                                 }
                             }
                             val originalUrl = url?.let(::httpsUri)?.toASCIIString()
+                            Surface(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) {
+                                        val sharePayload = if (originalUrl != null) "${title.orEmpty()}\n$originalUrl"
+                                        else "# ${title.orEmpty()}\n\n${body.orEmpty()}"
+                                        context.shareText(sharePayload.trim(), wording("分享文章", "Share article"))
+                                    },
+                                shape = CircleShape,
+                                color = chipBg,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Share,
+                                        wording("分享", "Share"),
+                                        Modifier.size(17.dp),
+                                        tint = inkPrimary,
+                                    )
+                                }
+                            }
                             if (originalUrl != null) {
                                 Surface(
                                     modifier = Modifier
