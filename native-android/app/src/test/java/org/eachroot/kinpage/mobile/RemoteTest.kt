@@ -1,5 +1,6 @@
 package org.eachroot.kinpage.mobile
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -247,12 +248,61 @@ class RemoteTest {
 
         val restored = parseWorkspace(parsed.toJson())
         assertEquals(parsed.daily, restored.daily)
+        val single = requireNotNull(restored.daily)
+        assertEquals(listOf(single.imageUrl), single.images)
+        assertEquals(single.imageUrl, single.nextImage(single.imageUrl))
 
         // Non-HTTPS imageUrl is safely dropped while text fields remain intact
         raw.getJSONObject("daily").put("imageUrl", "file:///C:/local/daily.jpg")
         val localOnly = parseWorkspace(raw)
         assertNull(localOnly.daily?.imageUrl)
+        assertTrue(requireNotNull(localOnly.daily).images.isEmpty())
+        assertNull(localOnly.daily?.nextImage(null))
         assertEquals("每天写下几句", localOnly.daily?.quote)
+    }
+
+    @Test
+    fun dailyCyclesFromDesktopDefaultWithoutChangingWorkspaceOrCache() {
+        val images = (0..5).map { "https://daily.example.org/$it/12-24.webp" }
+        val raw = Workspace(desktopId, emptyList(), false).toJson().put(
+            "daily",
+            JSONObject().put("date", "2026-12-24").put("imageUrl", images[3]).put("images", JSONArray(images)),
+        )
+        val workspace = parseWorkspace(raw)
+        val daily = requireNotNull(workspace.daily)
+        assertEquals(images, daily.images)
+        assertEquals(images[3], daily.imageUrl)
+        var selected = daily.imageUrl
+        for (expected in listOf(4, 5, 0, 1, 2, 3)) {
+            selected = daily.nextImage(selected)
+            assertEquals(images[expected], selected)
+        }
+        assertEquals(images[3], daily.nextImage("https://daily.example.org/yesterday.webp"))
+        assertEquals(images[3], daily.imageUrl)
+        assertEquals(workspace, parseWorkspace(workspace.toJson()))
+    }
+
+    @Test
+    fun dailyIgnoresInvalidAndDuplicatePicturesAndFallsBackToFirstAvailable() {
+        val images = (0..6).map { "https://daily.example.org/$it.webp" }
+        val candidates = JSONArray()
+            .put("http://daily.example.org/insecure").put("file:///private/image")
+            .put("https://user:pass@daily.example.org/secret").put(JSONObject.NULL).put(7)
+            .put("  ${images.first()}  ")
+        images.forEach { candidates.put(it) }
+        val artwork = JSONObject().put("imageUrl", "file:///private/image").put("images", candidates)
+        val raw = Workspace(desktopId, emptyList(), false).toJson().put("daily", artwork)
+        val daily = requireNotNull(parseWorkspace(raw).daily)
+        assertEquals(images.take(6), daily.images)
+        assertEquals(images[0], daily.imageUrl)
+        artwork.remove("imageUrl")
+        assertEquals(daily, parseWorkspace(raw).daily)
+        artwork.put("imageUrl", images.last())
+        assertEquals(daily, parseWorkspace(raw).daily)
+        artwork.put("images", JSONArray().put(false))
+        assertEquals(listOf(images.last()), parseWorkspace(raw).daily?.images)
+        artwork.remove("imageUrl")
+        assertNull(parseWorkspace(raw).daily)
     }
 
     private fun sampleTask() = JSONObject().put("taskId", taskId).put("desktopId", desktopId)

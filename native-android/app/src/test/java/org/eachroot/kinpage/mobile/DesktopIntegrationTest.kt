@@ -39,6 +39,17 @@ class DesktopIntegrationTest {
             val desktop = directConnection(origin, "Planet", "test-passcode")
             val client = DesktopClient()
             val workspace = client.workspace(desktop)
+            assertTrue(workspace.supportsArticles)
+            val daily = requireNotNull(workspace.daily)
+            java.time.LocalDate.parse(daily.date)
+            assertTrue(daily.calendarText.isNotBlank() && daily.quote.isNotBlank())
+            val day = daily.date.substring(5).let { if (it == "02-29") "02-28" else it }
+            assertEquals(6, daily.images.size)
+            assertEquals(6, daily.images.distinct().size)
+            assertTrue(daily.images.all { it.startsWith("https://daily.eachroot.com/v1/") && it.endsWith("/$day.webp") })
+            assertEquals(daily.images[3], daily.imageUrl)
+            assertEquals(daily.images[4], daily.nextImage(daily.imageUrl))
+            assertEquals(daily, parseWorkspace(workspace.toJson()).daily)
             val site = workspace.sites.single { it.id == uuid(System.getenv("KINPAGE_TEST_SITE")) }
             assertTrue(site.canPublish)
             val publication = Publication(
