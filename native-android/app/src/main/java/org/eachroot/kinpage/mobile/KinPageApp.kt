@@ -26,6 +26,11 @@ internal class KinPageApp : Application() {
     val feeds = FeedReader()
     private val dispatch = Mutex()
 
+    override fun onCreate() {
+        super.onCreate()
+        DohNetwork.configure(DohConfig(prefs.dohProvider, prefs.dohCustomUrl))
+    }
+
     fun schedule(draftId: String) {
         val work = OneTimeWorkRequestBuilder<DeliveryWorker>()
             .setInputData(workDataOf("draft" to draftId))

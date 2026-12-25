@@ -6,6 +6,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -514,6 +517,106 @@ internal fun SettingsHome(model: WorkspaceModel, back: () -> Unit, desktops: () 
                         color = if (notifyGranted) colors.tertiary else colors.primary,
                         fontWeight = if (notifyGranted) FontWeight.Normal else FontWeight.Medium,
                     )
+                }
+            }
+        }
+
+        if (prefs != null) {
+            var customDohInput by rememberSaveable(prefs.dohCustomUrl) { mutableStateOf(prefs.dohCustomUrl) }
+            var customDohInvalid by remember { mutableStateOf(false) }
+            val activeDoh = DohConfig(prefs.dohProvider, prefs.dohCustomUrl)
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Section(wording("网络与加密 DNS (DoH)", "Network & DNS over HTTPS"))
+                KinCard(contentPadding = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            wording("使用加密 DNS 解析中继、订阅源与文章图片域名", "Encrypt DNS lookups for relay, feeds, and article images"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        val dohOptions = listOf(
+                            DohProvider.Off to wording("关闭（系统 DNS）", "Off (System)"),
+                            DohProvider.AliDns to wording("阿里 DNS", "AliDNS"),
+                            DohProvider.Dnspod to "DNSPod",
+                            DohProvider.Cloudflare to "Cloudflare",
+                            DohProvider.Google to "Google",
+                            DohProvider.Custom to wording("自定义", "Custom"),
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            dohOptions.forEach { (provider, label) ->
+                                val selected = prefs.dohProvider == provider
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .clickable(role = Role.RadioButton) {
+                                            customDohInvalid = false
+                                            prefs.updateDohProvider(provider)
+                                        },
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = if (selected) colors.primaryContainer else colors.surfaceContainer,
+                                ) {
+                                    Text(
+                                        label,
+                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        if (prefs.dohProvider == DohProvider.Custom) {
+                            OutlinedTextField(
+                                value = customDohInput,
+                                onValueChange = {
+                                    customDohInput = it
+                                    customDohInvalid = false
+                                },
+                                label = { Text(wording("DoH HTTPS 地址", "DoH HTTPS endpoint")) },
+                                placeholder = { Text("https://dns.example.com/dns-query") },
+                                singleLine = true,
+                                isError = customDohInvalid,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            )
+                            if (customDohInvalid) {
+                                Text(
+                                    wording("请输入有效的 HTTPS DoH 地址。", "Enter a valid HTTPS DoH URL."),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.error,
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    val valid = httpsUri(customDohInput.trim())?.toASCIIString()
+                                    if (valid == null) {
+                                        customDohInvalid = true
+                                    } else {
+                                        customDohInput = valid
+                                        prefs.updateDohCustomUrl(valid)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text(wording("保存自定义 DoH", "Save Custom DoH"))
+                            }
+                        }
+                        activeDoh.activeEndpoint?.let { endpoint ->
+                            Text(
+                                endpoint,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = colors.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
