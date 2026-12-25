@@ -172,3 +172,90 @@ private fun htmlText(raw: String): String {
     return body.wholeText().lines().joinToString("\n") { it.trim() }
         .replace(Regex("\n{3,}"), "\n\n").trim()
 }
+
+internal fun fetchPublishedArticleMarkdown(url: String, articleTitle: String = ""): String? {
+    val safe = httpsUri(url)?.toASCIIString() ?: return null
+    val doc = runCatching {
+        Jsoup.connect(safe)
+            .userAgent("KinPageMobile/1.0")
+            .timeout(12_000)
+            .maxBodySize(1_500_000)
+            .followRedirects(true)
+            .get()
+    }.getOrNull() ?: return null
+
+    val root = doc.selectFirst("article, main, .article-content, .post-content, .markdown-body, .entry-content, #content")
+        ?: doc.body()
+        ?: return null
+
+    root.select("script, style, nav, header, footer, aside, noscript, form, button, .comments, .toc, .nav, .sidebar").remove()
+
+    val normalizedTitle = articleTitle.trim()
+    val blocks = mutableListOf<String>()
+
+    fun walkBlock(el: Element) {
+        when (el.tagName().lowercase(Locale.ROOT)) {
+            "h1" -> {
+                val text = el.text().trim()
+                if (text.isNotEmpty() && !text.equals(normalizedTitle, ignoreCase = true)) {
+                    blocks.add("## $text")
+                }
+            }
+            "h2" -> el.text().trim().takeIf { it.isNotEmpty() }?.let { blocks.add("## $it") }
+            "h3", "h4" -> el.text().trim().takeIf { it.isNotEmpty() }?.let { blocks.add("### $it") }
+            "p" -> {
+                val imgs = el.select("img")
+                val text = el.text().trim()
+                if (text.isNotEmpty()) blocks.add(text)
+                imgs.forEach { img ->
+                    val src = relativeHttps(img.attr("src"), safe) ?: img.absUrl("src").let(::httpsUri)?.toASCIIString()
+                    if (src != null) blocks.add("![${img.attr("alt").trim()}]($src)")
+                }
+            }
+            "blockquote" -> {
+                val text = el.text().trim()
+                if (text.isNotEmpty()) blocks.add("> ${text.replace("\n", "\n> ")}")
+            }
+            "pre" -> {
+                val code = el.wholeText().trim()
+                if (code.isNotEmpty()) blocks.add("```\n$code\n```")
+            }
+            "ul" -> {
+                val items = el.select("> li").mapNotNull { li -> li.text().trim().takeIf { it.isNotEmpty() }?.let { "- $it" } }
+                if (items.isNotEmpty()) blocks.add(items.joinToString("\n"))
+            }
+            "ol" -> {
+                val items = el.select("> li").mapIndexedNotNull { idx, li ->
+                    li.text().trim().takeIf { it.isNotEmpty() }?.let { "${idx + 1}. $it" }
+                }
+                if (items.isNotEmpty()) blocks.add(items.joinToString("\n"))
+            }
+            "img" -> {
+                val src = relativeHttps(el.attr("src"), safe) ?: el.absUrl("src").let(::httpsUri)?.toASCIIString()
+                if (src != null) blocks.add("![${el.attr("alt").trim()}]($src)")
+            }
+            "figure" -> {
+                val img = el.selectFirst("img")
+                val cap = el.selectFirst("figcaption")?.text()?.trim().orEmpty()
+                if (img != null) {
+                    val src = relativeHttps(img.attr("src"), safe) ?: img.absUrl("src").let(::httpsUri)?.toASCIIString()
+                    if (src != null) blocks.add("![${cap.ifEmpty { img.attr("alt").trim() }}]($src)")
+                }
+            }
+            else -> {
+                if (el.children().isEmpty()) {
+                    val text = el.text().trim()
+                    if (text.length > 24 && !text.equals(normalizedTitle, ignoreCase = true)) {
+                        blocks.add(text)
+                    }
+                } else {
+                    el.children().forEach(::walkBlock)
+                }
+            }
+        }
+    }
+
+    root.children().forEach(::walkBlock)
+    val result = blocks.joinToString("\n\n").trim()
+    return result.ifBlank { htmlText(root.html()).takeIf { it.isNotBlank() } }
+}

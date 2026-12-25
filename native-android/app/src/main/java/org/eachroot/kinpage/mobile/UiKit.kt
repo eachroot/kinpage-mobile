@@ -35,8 +35,12 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -221,15 +225,26 @@ private val KinPageShapes = Shapes(
 )
 
 @Composable
+internal fun isKinPageDark(): Boolean = when (LocalAppPrefs.current?.themeMode ?: ThemeMode.System) {
+    ThemeMode.System -> isSystemInDarkTheme()
+    ThemeMode.Light -> false
+    ThemeMode.Dark -> true
+}
+
+@Composable
 internal fun KinPageTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = if (isSystemInDarkTheme()) KinPageDark else KinPageLight,
+    colorScheme = if (isKinPageDark()) KinPageDark else KinPageLight,
     typography = KinPageTypography,
     shapes = KinPageShapes,
     content = content,
 )
 
-internal class Language(configuration: Configuration) {
-    val chinese = configuration.locales[0]?.language == "zh"
+internal class Language(configuration: Configuration, override: AppLanguage = AppLanguage.System) {
+    val chinese = when (override) {
+        AppLanguage.Chinese -> true
+        AppLanguage.English -> false
+        AppLanguage.System -> configuration.locales[0]?.language == "zh"
+    }
     operator fun invoke(zh: String, en: String): String = if (chinese) zh else en
 
     fun issue(issue: Issue): String = when (issue) {
@@ -278,7 +293,56 @@ internal class Language(configuration: Configuration) {
 }
 
 @Composable
-internal fun language() = Language(LocalConfiguration.current)
+internal fun language() = Language(LocalConfiguration.current, LocalAppPrefs.current?.appLanguage ?: AppLanguage.System)
+
+@Composable
+internal fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val wording = language()
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(11.dp),
+        color = colors.surfaceContainer,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(colors.outline.copy(alpha = 0.25f))
+                        .clickable(role = Role.Button, onClick = { onQueryChange("") }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Close, wording("清空", "Clear"), Modifier.size(13.dp), tint = colors.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
 
 /**
  * iOS-style navigation bar:
@@ -467,7 +531,7 @@ internal fun <T> SegmentedTabs(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
+    val dark = isKinPageDark()
     val thumbColor = if (dark) Color(0xff636366) else Color(0xffffffff)
     Row(
         modifier = modifier
@@ -694,6 +758,32 @@ internal fun ConfirmDialog(
 }
 
 internal fun displayTime(value: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(value))
+
+internal fun formatMastheadDate(wording: Language, epochMillis: Long = System.currentTimeMillis()): String {
+    val date = java.time.Instant.ofEpochMilli(epochMillis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toLocalDate()
+    return if (wording.chinese) {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("M月d日 · EEEE", java.util.Locale.SIMPLIFIED_CHINESE)
+        date.format(formatter)
+    } else {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("EEEE · MMM d", java.util.Locale.US)
+        date.format(formatter).uppercase(java.util.Locale.US)
+    }
+}
+
+internal fun formatEditorialDate(wording: Language, epochMillis: Long): String {
+    val date = java.time.Instant.ofEpochMilli(epochMillis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toLocalDate()
+    return if (wording.chinese) {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日", java.util.Locale.SIMPLIFIED_CHINESE)
+        date.format(formatter)
+    } else {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US)
+        date.format(formatter).uppercase(java.util.Locale.US)
+    }
+}
 
 internal fun Context.openPage(value: String) {
     val url = httpsUri(value) ?: return

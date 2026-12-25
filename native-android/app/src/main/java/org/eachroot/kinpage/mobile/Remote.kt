@@ -139,13 +139,63 @@ internal fun relayConnection(
 
 internal data class Site(val id: String, val name: String, val canPublish: Boolean)
 
-internal data class Workspace(val desktopId: String, val sites: List<Site>, val supportsImages: Boolean) {
+internal data class DailyDesk(
+    val date: String,
+    val calendarText: String,
+    val quote: String,
+    val imageUrl: String?,
+    val images: List<String>,
+) {
+    fun nextImage(current: String?): String? {
+        val index = images.indexOf(current)
+        return if (index < 0) imageUrl else images[(index + 1) % images.size]
+    }
+}
+
+internal data class Workspace(
+    val desktopId: String,
+    val sites: List<Site>,
+    val supportsImages: Boolean,
+    val supportsArticles: Boolean = false,
+    val daily: DailyDesk? = null,
+    val writingStats: WritingStats? = null,
+) {
     fun toJson() = JSONObject().put("desktopId", desktopId).put("publishTasksVersion", 1)
         .put("publishImagesVersion", if (supportsImages) 1 else 0)
+        .put("articlesVersion", if (supportsArticles) 1 else 0)
+        .apply {
+            writingStats?.writeTo(this)
+            daily?.let { d ->
+                put(
+                    "daily",
+                    JSONObject()
+                        .put("date", d.date)
+                        .put("calendarText", d.calendarText)
+                        .put("quote", d.quote)
+                        .put("images", JSONArray(d.images))
+                        .apply { if (d.imageUrl != null) put("imageUrl", d.imageUrl) },
+                )
+            }
+        }
         .put("sites", JSONArray(sites.map {
             JSONObject().put("id", it.id).put("name", it.name).put("canPublish", it.canPublish)
         }))
 }
+
+internal enum class DesktopArticleStatus { draft, published }
+
+internal data class DesktopArticle(
+    val articleId: String,
+    val siteId: String,
+    val siteName: String,
+    val title: String,
+    val preview: String,
+    val status: DesktopArticleStatus,
+    val updatedAt: Long,
+    val publishedAt: Long?,
+    val articleUrl: String?,
+    val content: String? = null,
+)
 
 internal enum class TaskStatus {
     accepted, publishing, verifying, completed, failed;
@@ -191,13 +241,57 @@ internal fun parseWorkspace(json: JSONObject): Workspace {
     val desktopId = uuid(json.string("desktopId")) ?: throw KinPageError(Issue.Unsupported)
     if (json.wholeNumber("publishTasksVersion") != 1L) throw KinPageError(Issue.Unsupported)
     val sites = json.optJSONArray("sites")?.objects() ?: throw KinPageError(Issue.Unsupported)
-    return Workspace(desktopId, sites.map {
-        Site(
-            uuid(it.string("id")) ?: throw KinPageError(Issue.Response),
-            it.string("name") ?: throw KinPageError(Issue.Response),
-            it.opt("canPublish") as? Boolean ?: throw KinPageError(Issue.Response),
-        )
-    }, json.wholeNumber("publishImagesVersion") == 1L)
+    val daily = json.optJSONObject("daily")?.let { d ->
+        val date = d.string("date").orEmpty().trim()
+        val calendarText = d.string("calendarText").orEmpty().trim()
+        val quote = d.string("quote").orEmpty().trim()
+        fun image(raw: Any?) = (raw as? String)?.trim()?.let(::httpsUri)?.toASCIIString()
+        val preferred = image(d.opt("imageUrl"))
+        val candidates = d.optJSONArray("images") ?: JSONArray()
+        val images = (0 until candidates.length()).asSequence()
+            .mapNotNull { image(candidates.opt(it)) }
+            .distinct().take(6).toList()
+            .ifEmpty { listOfNotNull(preferred) }
+        val imageUrl = preferred?.takeIf { it in images } ?: images.firstOrNull()
+        if (date.isNotEmpty() || calendarText.isNotEmpty() || quote.isNotEmpty() || imageUrl != null) {
+            DailyDesk(date, calendarText, quote, imageUrl, images)
+        } else null
+    }
+    return Workspace(
+        desktopId,
+        sites.map {
+            Site(
+                uuid(it.string("id")) ?: throw KinPageError(Issue.Response),
+                it.string("name") ?: throw KinPageError(Issue.Response),
+                it.opt("canPublish") as? Boolean ?: throw KinPageError(Issue.Response),
+            )
+        },
+        json.wholeNumber("publishImagesVersion") == 1L,
+        (json.wholeNumber("articlesVersion") ?: 0L) >= 1L,
+        daily,
+        parseWritingStats(json, daily?.date),
+    )
+}
+
+internal fun parseArticles(json: JSONObject): List<DesktopArticle> {
+    val array = json.optJSONArray("articles")?.objects() ?: throw KinPageError(Issue.Response)
+    return array.mapNotNull { item ->
+        val status = when (item.string("status")) {
+            "published" -> DesktopArticleStatus.published
+            "draft" -> DesktopArticleStatus.draft
+            else -> return@mapNotNull null // Strictly ignore deleted/trashed/unknown states
+        }
+        val articleId = uuid(item.string("articleId")) ?: return@mapNotNull null
+        val siteId = uuid(item.string("siteId")) ?: return@mapNotNull null
+        val siteName = item.string("siteName") ?: return@mapNotNull null
+        val title = item.string("title").orEmpty()
+        val preview = item.string("preview").orEmpty()
+        val updatedAt = item.wholeNumber("updatedAt") ?: return@mapNotNull null
+        val publishedAt = item.wholeNumber("publishedAt")
+        val articleUrl = item.string("articleUrl")?.let(::httpsUri)?.toASCIIString()
+        val content = item.string("content")?.takeIf { it.isNotBlank() }
+        DesktopArticle(articleId, siteId, siteName, title, preview, status, updatedAt, publishedAt, articleUrl, content)
+    }
 }
 
 internal fun parseTask(json: JSONObject, expectedDesktop: String): PublishTask {
@@ -308,6 +402,11 @@ internal class DesktopClient(private val transport: HttpsTransport = AndroidHttp
         val json = checked(request(desktop, "publish-tasks?limit=50", desktopId))
         return (json.optJSONArray("tasks")?.objects() ?: throw KinPageError(Issue.Response))
             .map { parseTask(it, desktopId) }
+    }
+
+    fun articles(desktop: DesktopConnection, desktopId: String): List<DesktopArticle> {
+        val json = checked(request(desktop, "articles", desktopId))
+        return parseArticles(json)
     }
 
     fun task(desktop: DesktopConnection, desktopId: String, id: String): PublishTask {

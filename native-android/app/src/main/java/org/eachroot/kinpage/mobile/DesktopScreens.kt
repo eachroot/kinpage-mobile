@@ -1,7 +1,13 @@
 package org.eachroot.kinpage.mobile
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -359,17 +365,62 @@ internal fun DirectScreen(model: WorkspaceModel, back: () -> Unit) {
 }
 
 @Composable
-internal fun SettingsHome(model: WorkspaceModel, desktops: () -> Unit, subscriptions: () -> Unit) {
+internal fun SettingsHome(model: WorkspaceModel, back: () -> Unit, desktops: () -> Unit, subscriptions: () -> Unit) {
     val wording = language()
     val colors = MaterialTheme.colorScheme
     val draftCount = model.drafts.size
     val sourceCount = model.sources.size
     val entryCount = model.entries.size
     val active = model.activeDevice
-    val stats = remember(model.drafts) { computeWritingStats(model.drafts) }
+    val stats = model.writingStats
+    val prefs = LocalAppPrefs.current
+    val context = LocalContext.current
+    var notifyGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val notifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notifyGranted = granted
+    }
 
-    PageHeader(wording("设置", "Settings"))
-    PaperPage(spacing = 18.dp, topSpace = 8.dp, bottomSpace = 108.dp) {
+    PageHeader(wording("设置", "Settings"), back)
+    PaperPage(spacing = 18.dp, topSpace = 12.dp, bottomSpace = 32.dp) {
+        if (prefs != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Section(wording("外观与语言", "Appearance & Language"))
+                KinCard(contentPadding = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(wording("外观模式", "Theme"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                            SegmentedTabs(
+                                items = listOf(
+                                    ThemeMode.System to wording("跟随系统", "System"),
+                                    ThemeMode.Light to wording("浅色", "Light"),
+                                    ThemeMode.Dark to wording("深色", "Dark"),
+                                ),
+                                selected = prefs.themeMode,
+                                onSelect = prefs::updateTheme,
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(wording("应用语言", "Language"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                            SegmentedTabs(
+                                items = listOf(
+                                    AppLanguage.System to wording("跟随系统", "System"),
+                                    AppLanguage.Chinese to "中文",
+                                    AppLanguage.English to "English",
+                                ),
+                                selected = prefs.appLanguage,
+                                onSelect = prefs::updateLanguage,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Section(wording("桌面与阅读", "Sync & Reading"))
             KinCard(contentPadding = PaddingValues(0.dp)) {
@@ -430,6 +481,38 @@ internal fun SettingsHome(model: WorkspaceModel, desktops: () -> Unit, subscript
                         null,
                         Modifier.size(18.dp),
                         tint = colors.outline,
+                    )
+                }
+                KinDivider(insetStart = 58.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 54.dp)
+                        .clickable(
+                            enabled = Build.VERSION.SDK_INT >= 33 && !notifyGranted,
+                            role = Role.Button,
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= 33) {
+                                    notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
+                        )
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IosBadgeIcon(Icons.Outlined.Settings, colors.tertiary)
+                    Text(
+                        wording("发布结果通知", "Publish Notifications"),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        if (notifyGranted) wording("已开启", "On") else wording("点此开启", "Enable"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (notifyGranted) colors.tertiary else colors.primary,
+                        fontWeight = if (notifyGranted) FontWeight.Normal else FontWeight.Medium,
                     )
                 }
             }
