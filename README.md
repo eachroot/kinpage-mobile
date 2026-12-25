@@ -16,9 +16,9 @@
     <td width="32%" align="center"><img src="docs/android-writing.png" width="182" alt="KinPage Mobile writing screen with Drafts, Tasks, Connect to KinPage and the new draft button"></td>
     <td valign="middle">
       <h3>Try it offline</h3>
-      <p><strong>Write.</strong> Tap <strong>+</strong> on the Writing screen, type a short note and leave the editor. Turn off the network and reopen the draft. Changes are saved as you type.</p>
-      <p><strong>Read.</strong> While online, follow an RSS, Atom, JSON Feed or Planet site over HTTPS. Open an article, then read its saved text offline. Read status and favorites survive a refresh. Visit the original page for images and other media.</p>
-      <p><strong>Publish.</strong> Pair once, choose a draft and confirm the site. Find the result under <strong>Writing → Tasks</strong>.</p>
+      <p><strong>Write.</strong> Tap <strong>+</strong> on the floating dock to open the full-bleed Markdown editor with auto-save, undo/redo, quick formatting, live preview, photo attachments, and Android Share Sheet intake. Sync your daily desk artwork, writing calendar, and 3D Trophy Cabinet from Windows.</p>
+      <p><strong>Read.</strong> Subscribe to RSS, Atom, JSON Feed, or Planet sites over HTTPS (or import/export OPML). Enjoy the magazine-style feed with cover stories, inline images, search, reading progress, and <strong>Aa</strong> font size &amp; Serif/Sans typography controls. Desktop-published articles also open directly in the same in-app reader.</p>
+      <p><strong>Publish.</strong> Pair once, choose a draft, and confirm the target site. Track active tasks, hosting verification, and completed site history under the <strong>Publish</strong> tab, with completion notifications.</p>
     </td>
   </tr>
 </table>
@@ -39,7 +39,7 @@ Set-Location kinpage-mobile/native-android
 
 Start an emulator or connect an Android test device with USB debugging enabled. From the same directory run `.\gradlew.bat :app:installDebug`. The debug APK is `app/build/outputs/apk/debug/app-debug.apk`, with application ID `org.eachroot.kinpage.mobile.debug`. Use it on a device you control.
 
-The app uses Kotlin and Jetpack Compose, supports English and Simplified Chinese, and follows the system’s light or dark theme. See the [Android build guide](https://docs.eachroot.org/kinlink/android.html).
+The app uses Kotlin and Jetpack Compose, with in-app **English / Simplified Chinese** switching and **Light / Dark / System** theme preferences under the top-right **Settings** button. See the [Android build guide](https://docs.eachroot.org/kinlink/android.html).
 
 <a name="连接桌面后发布"></a>
 
@@ -58,7 +58,7 @@ The app uses Kotlin and Jetpack Compose, supports English and Simplified Chinese
 
 Use a version of KinPage for Windows that supports shared publishing tasks. Choose a draft. You can attach one photo from your gallery if the desktop supports images. Tap **Publish**, review the destination computer and site, and confirm once. If the computer is offline, **Publish When Desktop Is Online** schedules a retry.
 
-The phone saves the confirmed submission, site and operation ID before delivery. Once Windows accepts it, the computer takes over. **Accepted** means the post is queued. Open **Writing → Tasks** to track posts started on either device and open the published article when it’s ready.
+The phone saves the confirmed submission, site and operation ID before delivery. Once Windows accepts it, the computer takes over. **Accepted** means the post is queued. Open the **Publish** tab to monitor site status, track posts started on either device, and open published articles directly in the in-app reader.
 
 | What happened | What to do |
 | --- | --- |
@@ -66,7 +66,7 @@ The phone saves the confirmed submission, site and operation ID before delivery.
 | Computer offline or `503` | Reopen KinPage on Windows and reconnect the relay. Check the original task. |
 | Access expired or `401` | Review device permissions and existing tasks in Windows before pairing again. |
 | Wrong desktop or `412` | Check the relay and selected desktop library before continuing. |
-| Windows accepted the post but hosting failed | Open the original task. Check the article link and [verified KinPin copy](https://docs.eachroot.org/kinpin/verify.html) separately. |
+| Windows accepted the post but hosting failed | Open the original task. Hosting verification timeout is shown separately from publish failure, and later verified site-wide publishes automatically clear the warning. Check the article link and [verified KinPin copy](https://docs.eachroot.org/kinpin/verify.html). |
 
 [Recover a missing receipt](https://docs.eachroot.org/kinlink/send.html) · [Shared publishing API in Chinese](docs/mobile-publish-tasks.md)
 

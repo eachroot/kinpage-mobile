@@ -15,10 +15,10 @@
   <tr>
     <td width="32%" align="center"><img src="docs/android-writing.png" width="182" alt="邻页移动端英文写作台，包含草稿、发布任务、连接桌面版邻页和新建稿件入口"></td>
     <td valign="middle">
-      <h3>先试试离线写作</h3>
-      <p><strong>写稿。</strong>在写作台点 <strong>+</strong>，写几句话后退出编辑器。断开网络再打开草稿，你刚才输入的内容已经自动保存在手机上。</p>
-      <p><strong>阅读。</strong>联网时通过 HTTPS 订阅 RSS、Atom、JSON Feed 或 Planet 站点。打开文章后，已缓存的正文可以离线阅读。刷新后保留已读状态和收藏，图片与外部媒体可到原文查看。</p>
-      <p><strong>交稿。</strong>与电脑配对后，选一篇草稿，确认发布到哪个站点。到「写作台 → 发布任务」查看结果。</p>
+      <h3>先试试离线写作与阅读</h3>
+      <p><strong>写稿。</strong>点底部悬浮栏右侧 <strong>+</strong> 进入全出血沉浸式 Markdown 编辑器，支持自动保存、撤销/重做、快捷格式条、实时预览、相册配图与系统分享接收。配对桌面后可同步每日画报与文案（支持切换多套插画）、写作月历、桌面已发布/草稿镜像以及可 360° 拖拽旋转的 <strong>3D 荣誉展柜</strong>。</p>
+      <p><strong>阅读。</strong>联网通过 HTTPS 订阅 RSS、Atom、JSON Feed 或 Planet 站点（支持 OPML 导入/导出）。提供封面头条与细线杂志流、正文内嵌图片与缩略图渲染、站内搜索、阅读进度条及 <strong>Aa</strong> 字号/衬线体切换；写作台里桌面端已发布的文章也统一在 App 内用同一套阅读页打开。</p>
+      <p><strong>发布。</strong>与电脑配对后选定草稿与目标站点确认提交，在底部<strong>「发布」</strong>页查看站点实时状态、4 步进度与核验结果，任务完成时支持系统通知提醒。</p>
     </td>
   </tr>
 </table>
@@ -39,7 +39,7 @@ Set-Location kinpage-mobile/native-android
 
 启动模拟器或连接已启用 USB 调试的 Android 测试设备，在同一目录运行 `.\gradlew.bat :app:installDebug`。调试包位于 `app/build/outputs/apk/debug/app-debug.apk`，包名为 `org.eachroot.kinpage.mobile.debug`。请仅在自己控制的设备上测试。
 
-应用使用 Kotlin 和 Jetpack Compose，支持简体中文和英文，浅色与深色外观跟随系统。详见 [Android 构建指南](https://docs.eachroot.org/zh/kinlink/android.html)。
+应用使用 Kotlin 和 Jetpack Compose，支持在右上角<strong>「设置」</strong>内自由切换简体中文 / 英文与浅色 / 深色 / 跟随系统外观。详见 [Android 构建指南](https://docs.eachroot.org/zh/kinlink/android.html)。
 
 <a name="连接桌面后发布"></a>
 
@@ -58,7 +58,7 @@ Set-Location kinpage-mobile/native-android
 
 确认 Windows 版邻页支持共享发布任务，再打开草稿。如果电脑支持接收图片，可从相册选一张配图。点「发布」，核对电脑和目标站点，确认一次即可。电脑离线时，可以选择「桌面上线后发布」，系统会安排重试。
 
-手机先保存已确认的稿件、站点和操作 ID，再交给电脑。看到「已接收」说明电脑已经接手，发布可能还在进行。打开「写作台 → 发布任务」查看手机和电脑发起的任务，完成后打开文章链接。
+手机先保存已确认的稿件、站点和操作 ID，再交给电脑。看到「已接收」说明电脑已经接手，发布可能还在进行。打开底部<strong>「发布」</strong>页查看站点状态及手机、电脑发起的任务，完成后可在写作台或详情页直接阅读。
 
 | 遇到的情况 | 建议操作 |
 | --- | --- |
@@ -66,7 +66,7 @@ Set-Location kinpage-mobile/native-android
 | 电脑离线或提示 `503` | 在电脑上打开邻页并重连中继，再查看原任务。 |
 | 授权失效或提示 `401` | 先在电脑上核对设备权限和已有任务，再重新配对。 |
 | 电脑不匹配或提示 `412` | 先核对中继地址、所选电脑及其资料库，再继续操作。 |
-| 已受理但托管失败 | 打开原任务，分别检查文章链接和[邻存核验结果](https://docs.eachroot.org/zh/kinpin/verify.html)。 |
+| 已受理但托管失败 | 打开原任务，界面会明确区分「发布失败」与「已发布，托管未核验」；若后续整站发布已核验通过，会自动更新为已核验状态。也可分别检查文章链接和[邻存核验结果](https://docs.eachroot.org/zh/kinpin/verify.html)。 |
 
 [找回发布回执](https://docs.eachroot.org/zh/kinlink/send.html) · [移动端共享发布任务接口](docs/mobile-publish-tasks.md)
 
