@@ -88,11 +88,22 @@ private fun parseJsonFeed(raw: String, url: String): Pair<String, List<FeedEntry
     val items = json.optJSONArray("items")
     if (json.string("version")?.startsWith("https://jsonfeed.org/version/") == true && items != null) {
         return label(json.string("title").orEmpty()) to items.entries().mapNotNull { entry ->
+            val articleUrl = relativeHttps((entry.string("url") ?: entry.string("external_url")).orEmpty(), url).orEmpty()
+            val baseForEntry = articleUrl.ifBlank { url }
+            val htmlBody = entry.string("content_html").orEmpty()
+            val textBody = entry.string("content_text").orEmpty().trim()
+            val summary = entry.string("summary").orEmpty().trim()
+            val useHtml = htmlBody.isNotBlank()
+            var body = if (useHtml) htmlToMarkdown(htmlBody, baseForEntry)
+                else textBody.ifBlank { summary }
+            val banner = (entry.string("banner_image") ?: entry.string("image"))
+                ?.let { resolveHttpsUrl(it, baseForEntry) }
+            if (banner != null && !body.contains(banner)) {
+                body = "![]($banner)\n\n$body".trim()
+            }
+            val format = if (useHtml || banner != null) "markdown" else "text"
             story(entry.string("id").orEmpty(), label(entry.string("title").orEmpty()),
-                entry.string("content_text").orEmpty().trim()
-                    .ifBlank { htmlText(entry.string("content_html").orEmpty()) }
-                    .ifBlank { entry.string("summary").orEmpty() },
-                "text", relativeHttps((entry.string("url") ?: entry.string("external_url")).orEmpty(), url).orEmpty(),
+                body, format, articleUrl,
                 date(entry.string("date_published") ?: entry.string("date_modified")),
             )
         }
@@ -106,10 +117,14 @@ private fun parseJsonFeed(raw: String, url: String): Pair<String, List<FeedEntry
             ?: id.takeIf { it.isNotEmpty() }?.let { URI(null, null, "/$it/", null).rawPath }
         val articleUrl = relativeHttps(entry.string("externalLink").orEmpty(), url)
             ?: relativeHttps(articlePath.orEmpty().let { if (it.startsWith("//")) it else it.removePrefix("/") }, url)
+        val baseForEntry = articleUrl ?: url
+        val rendered = entry.string("contentRendered").orEmpty()
+        val body = markdown.ifBlank { htmlToMarkdown(rendered, baseForEntry) }
         val time = entry.opt("created") ?: entry.opt("modified")
         story(id, label(entry.string("title").orEmpty()),
-            markdown.ifBlank { htmlText(entry.string("contentRendered").orEmpty()) },
-            if (markdown.isBlank()) "text" else "markdown", articleUrl.orEmpty(),
+            body,
+            if (markdown.isNotBlank() || rendered.isNotBlank()) "markdown" else "text",
+            articleUrl.orEmpty(),
             if (time is Number) ((time.toDouble() + 978307200) * 1000)
                 .takeIf { it.isFinite() && kotlin.math.abs(it) <= 8.64e15 }?.toLong() else date(time as? String),
         )
@@ -132,16 +147,39 @@ private fun parseXmlFeed(raw: String, url: String): Pair<String, List<FeedEntry>
                 it.localName() == "link" && it.attr("rel").let { rel -> rel.isEmpty() || rel == "alternate" }
             } else null
             val path = link?.attr("href") ?: entry.field("link")
+            val entryUrl = relativeHttps(path, link?.feedBase(entryBase) ?: entryBase).orEmpty()
+            val resolveBase = entryUrl.ifBlank { entryBase }
             val text = entry.children().firstOrNull { it.tagName().equals("content:encoded", true) }
                 ?: entry.child("content") ?: entry.child("description") ?: entry.child("summary")
-            val body = text?.let {
+            val isPlainText = text?.attr("type") == "text"
+            var body = text?.let {
                 val value = if (it.children().isEmpty()) it.wholeText() else it.html()
-                if (it.attr("type") == "text") value.trim() else htmlText(value)
+                if (isPlainText) value.trim() else htmlToMarkdown(value, resolveBase)
             }.orEmpty()
+            // Preserve RSS/Atom media enclosure or thumbnail image if not already embedded in body
+            val mediaImage = entry.children().firstNotNullOfOrNull { child ->
+                val lname = child.localName()
+                val rawUrl = when {
+                    lname == "enclosure" && child.attr("type").startsWith("image/", ignoreCase = true) -> child.attr("url")
+                    (lname == "content" || lname == "thumbnail") && child.tagName().contains(':') -> {
+                        val medium = child.attr("medium")
+                        val type = child.attr("type")
+                        if (lname == "thumbnail" || medium.equals("image", true) || type.startsWith("image/", true)) {
+                            child.attr("url")
+                        } else null
+                    }
+                    else -> null
+                }
+                rawUrl?.let { resolveHttpsUrl(it, resolveBase) }
+            }
+            if (mediaImage != null && !body.contains(mediaImage)) {
+                body = "![]($mediaImage)\n\n$body".trim()
+            }
+            val format = if (!isPlainText || mediaImage != null) "markdown" else "text"
             val timestamp = if (atom) entry.field("published").ifBlank { entry.field("updated") }
                 else entry.field("pubdate").ifBlank { entry.field("date") }
-            story(entry.field(if (atom) "id" else "guid"), label(entry.field("title")), body, "text",
-                relativeHttps(path, link?.feedBase(entryBase) ?: entryBase).orEmpty(), date(timestamp))
+            story(entry.field(if (atom) "id" else "guid"), label(entry.field("title")), body, format,
+                entryUrl, date(timestamp))
         }.toList()
 }
 
@@ -171,6 +209,89 @@ private fun htmlText(raw: String): String {
     body.select("script,style,head,template,noscript,svg").remove()
     return body.wholeText().lines().joinToString("\n") { it.trim() }
         .replace(Regex("\n{3,}"), "\n\n").trim()
+}
+
+private fun imageSourceUrl(img: Element, baseUrl: String): String? {
+    val candidates = listOf(
+        img.attr("data-src"),
+        img.attr("data-original"),
+        img.attr("src"),
+        img.attr("srcset").split(',').firstOrNull()?.trim()?.substringBefore(' ').orEmpty(),
+    )
+    for (raw in candidates) {
+        val resolved = resolveHttpsUrl(raw, baseUrl)
+        if (resolved != null) return resolved
+    }
+    return null
+}
+
+internal fun htmlToMarkdown(raw: String, baseUrl: String): String {
+    if (raw.isBlank()) return ""
+    val body = Jsoup.parseBodyFragment(raw.take(160_000), baseUrl).body()
+    body.select("script,style,head,template,noscript,svg").remove()
+    val blocks = mutableListOf<String>()
+
+    fun walkBlock(el: Element) {
+        when (el.tagName().lowercase(Locale.ROOT)) {
+            "h1", "h2" -> el.text().trim().takeIf { it.isNotEmpty() }?.let { blocks.add("## $it") }
+            "h3", "h4", "h5", "h6" -> el.text().trim().takeIf { it.isNotEmpty() }?.let { blocks.add("### $it") }
+            "p" -> {
+                val text = el.text().trim()
+                if (text.isNotEmpty()) blocks.add(text)
+                el.select("img").forEach { img ->
+                    imageSourceUrl(img, baseUrl)?.let { src ->
+                        blocks.add("![${img.attr("alt").trim()}]($src)")
+                    }
+                }
+            }
+            "blockquote" -> {
+                val text = el.text().trim()
+                if (text.isNotEmpty()) blocks.add("> ${text.replace("\n", "\n> ")}")
+            }
+            "pre" -> {
+                val code = el.wholeText().trim()
+                if (code.isNotEmpty()) blocks.add("```\n$code\n```")
+            }
+            "ul" -> {
+                val items = el.select("> li").mapNotNull { li -> li.text().trim().takeIf { it.isNotEmpty() }?.let { "- $it" } }
+                if (items.isNotEmpty()) blocks.add(items.joinToString("\n"))
+            }
+            "ol" -> {
+                val items = el.select("> li").mapIndexedNotNull { idx, li ->
+                    li.text().trim().takeIf { it.isNotEmpty() }?.let { "${idx + 1}. $it" }
+                }
+                if (items.isNotEmpty()) blocks.add(items.joinToString("\n"))
+            }
+            "img" -> {
+                imageSourceUrl(el, baseUrl)?.let { src ->
+                    blocks.add("![${el.attr("alt").trim()}]($src)")
+                }
+            }
+            "figure", "picture" -> {
+                val img = el.selectFirst("img")
+                val cap = el.selectFirst("figcaption")?.text()?.trim().orEmpty()
+                if (img != null) {
+                    imageSourceUrl(img, baseUrl)?.let { src ->
+                        blocks.add("![${cap.ifEmpty { img.attr("alt").trim() }}]($src)")
+                    }
+                }
+            }
+            else -> {
+                if (el.children().isEmpty()) {
+                    el.text().trim().takeIf { it.isNotEmpty() }?.let { blocks.add(it) }
+                } else {
+                    el.children().forEach(::walkBlock)
+                }
+            }
+        }
+    }
+
+    if (body.children().isEmpty()) {
+        return body.wholeText().trim()
+    }
+    body.children().forEach(::walkBlock)
+    val result = blocks.joinToString("\n\n").trim()
+    return result.ifBlank { htmlText(raw) }
 }
 
 internal fun fetchPublishedArticleMarkdown(url: String, articleTitle: String = ""): String? {

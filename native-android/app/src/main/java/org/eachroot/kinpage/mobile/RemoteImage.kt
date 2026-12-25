@@ -114,15 +114,33 @@ internal fun rememberRemoteImageBitmap(url: String?): State<ImageBitmap?> {
     }
 }
 
-private val MarkdownImageRegex = Regex("""!\[[^\]]*]\((https://[^)\s]+)\)""")
-private val HtmlImageRegex = Regex("""<img[^>]+src=["'](https://[^"']+)["']""", RegexOption.IGNORE_CASE)
+private val MarkdownImageRegex = Regex("""!\[[^\]]*]\(([^)\s]+)\)""")
+private val HtmlImageRegex = Regex("""<img[^>]+(?:data-src|data-original|src)=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
-internal fun extractLeadImageUrl(body: String): String? {
+internal fun resolveHttpsUrl(raw: String, baseUrl: String? = null): String? {
+    val trimmed = raw.trim().removeSurrounding("<", ">")
+    if (trimmed.isEmpty()) return null
+    httpsUri(trimmed)?.let { return it.toASCIIString() }
+    if (trimmed.startsWith("//")) {
+        httpsUri("https:$trimmed")?.let { return it.toASCIIString() }
+    }
+    if (baseUrl.isNullOrBlank()) return null
+    return runCatching {
+        val resolved = java.net.URI(baseUrl).resolve(trimmed).toASCIIString()
+        httpsUri(resolved)?.toASCIIString()
+    }.getOrNull()
+}
+
+internal fun extractLeadImageUrl(body: String, baseUrl: String? = null): String? {
     if (body.isBlank()) return null
-    val md = MarkdownImageRegex.find(body)?.groupValues?.getOrNull(1)
-    if (md != null) return httpsUri(md)?.toASCIIString()
-    val html = HtmlImageRegex.find(body)?.groupValues?.getOrNull(1)
-    if (html != null) return httpsUri(html)?.toASCIIString()
+    for (match in MarkdownImageRegex.findAll(body)) {
+        val candidate = match.groupValues.getOrNull(1).orEmpty()
+        resolveHttpsUrl(candidate, baseUrl)?.let { return it }
+    }
+    for (match in HtmlImageRegex.findAll(body)) {
+        val candidate = match.groupValues.getOrNull(1).orEmpty()
+        resolveHttpsUrl(candidate, baseUrl)?.let { return it }
+    }
     return null
 }
 
@@ -166,6 +184,7 @@ private fun fetchRemoteBytes(url: String, followRedirects: Boolean = true): Byte
         readTimeout = 8_000
         instanceFollowRedirects = followRedirects
         setRequestProperty("User-Agent", "KinPageMobile/1.0")
+        setRequestProperty("Accept", "image/*,*/*;q=0.8")
     }
     try {
         if (conn.responseCode !in 200..299) return null

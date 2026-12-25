@@ -95,6 +95,8 @@ import org.commonmark.node.Emphasis
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
+import org.commonmark.node.HtmlBlock
+import org.commonmark.node.HtmlInline
 import org.commonmark.node.Image
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Link
@@ -381,6 +383,7 @@ internal fun ReadingHome(
                             source = lead.source,
                             title = lead.title,
                             body = lead.body,
+                            articleUrl = lead.url,
                             timeText = leadTime,
                             onClick = { open(lead.ref) },
                         )
@@ -395,7 +398,7 @@ internal fun ReadingHome(
                                     else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
                                     DateUtils.formatDateTime(context, it, flags)
                                 }
-                                val thumbUrl = remember(item.body) { extractLeadImageUrl(item.body) }
+                                val thumbUrl = remember(item.body, item.url) { extractLeadImageUrl(item.body, item.url) }
                                 val thumbBitmap by rememberRemoteImageBitmap(thumbUrl)
                                 Row(
                                     Modifier
@@ -505,11 +508,12 @@ private fun EditorialCoverStoryCard(
     source: String,
     title: String,
     body: String,
+    articleUrl: String? = null,
     timeText: String?,
     onClick: () -> Unit,
 ) {
     val wording = language()
-    val coverUrl = remember(body) { extractLeadImageUrl(body) }
+    val coverUrl = remember(body, articleUrl) { extractLeadImageUrl(body, articleUrl) }
     val coverBitmap by rememberRemoteImageBitmap(coverUrl)
     Box(
         Modifier
@@ -967,7 +971,7 @@ private fun EditorialArticleReader(
                     }
                 } else {
                     // Full-bleed atmospheric cover header (uses article lead image when available)
-                    val readerCoverUrl = remember(body) { extractLeadImageUrl(body.orEmpty()) }
+                    val readerCoverUrl = remember(body, url) { extractLeadImageUrl(body.orEmpty(), url) }
                     val readerCoverBitmap by rememberRemoteImageBitmap(readerCoverUrl)
                     Box(Modifier.fillMaxWidth().height(216.dp)) {
                         if (readerCoverBitmap != null) {
@@ -1123,7 +1127,7 @@ private fun EditorialArticleReader(
                         } else if (body.isNullOrBlank()) {
                             Muted(emptyBodyHint)
                         } else {
-                            ArticleText(body, markdown)
+                            ArticleText(body, markdown, baseUrl = url)
                         }
                     }
                 }
@@ -1339,7 +1343,7 @@ private sealed interface ArticleSegment {
 }
 
 @Composable
-internal fun ArticleText(body: String, markdown: Boolean) {
+internal fun ArticleText(body: String, markdown: Boolean, baseUrl: String? = null) {
     val colors = MaterialTheme.colorScheme
     val prefs = LocalAppPrefs.current
     val fontSize = prefs?.readerFontSize ?: ReaderFontSize.Medium
@@ -1348,9 +1352,9 @@ internal fun ArticleText(body: String, markdown: Boolean) {
     val codeBg = colors.surfaceContainer
     val quoteColor = colors.onSurfaceVariant
 
-    val segments by produceState<List<ArticleSegment>>(emptyList(), body, markdown, linkColor, codeBg, quoteColor) {
+    val segments by produceState<List<ArticleSegment>>(emptyList(), body, markdown, baseUrl, linkColor, codeBg, quoteColor) {
         value = if (markdown) withContext(Dispatchers.Default) {
-            buildMarkdownSegments(Parser.builder().build().parse(body), linkColor, codeBg, quoteColor)
+            buildMarkdownSegments(Parser.builder().build().parse(body), linkColor, codeBg, quoteColor, baseUrl)
         } else listOf(ArticleSegment.TextBlock(AnnotatedString(body)))
     }
 
@@ -1383,6 +1387,7 @@ private fun buildMarkdownSegments(
     linkColor: Color,
     codeBg: Color,
     quoteColor: Color,
+    baseUrl: String? = null,
 ): List<ArticleSegment> {
     val segments = mutableListOf<ArticleSegment>()
     var builder = AnnotatedString.Builder()
@@ -1393,6 +1398,18 @@ private fun buildMarkdownSegments(
             segments.add(ArticleSegment.TextBlock(built))
         }
         builder = AnnotatedString.Builder()
+    }
+
+    fun emitHtmlImages(html: String) {
+        val imgRegex = Regex("""<img[^>]+(?:data-src|data-original|src)=["']([^"']+)["'][^>]*>""", RegexOption.IGNORE_CASE)
+        val altRegex = Regex("""alt=["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+        for (match in imgRegex.findAll(html)) {
+            val rawSrc = match.groupValues.getOrNull(1).orEmpty()
+            val resolved = resolveHttpsUrl(rawSrc, baseUrl) ?: continue
+            val alt = altRegex.find(match.value)?.groupValues?.getOrNull(1).orEmpty()
+            flushText()
+            segments.add(ArticleSegment.ImageBlock(resolved, alt))
+        }
     }
 
     fun walk(node: Node) {
@@ -1434,7 +1451,7 @@ private fun buildMarkdownSegments(
                 SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, background = codeBg),
             ) { builder.append(node.literal + "\n") }
             is Link -> {
-                val url = httpsUri(node.destination)?.toASCIIString()
+                val url = resolveHttpsUrl(node.destination, baseUrl)
                 if (url == null) children()
                 else builder.withLink(
                     LinkAnnotation.Url(
@@ -1444,7 +1461,7 @@ private fun buildMarkdownSegments(
                 ) { children() }
             }
             is Image -> {
-                val url = httpsUri(node.destination)?.toASCIIString()
+                val url = resolveHttpsUrl(node.destination, baseUrl)
                 if (url != null) {
                     flushText()
                     val caption = buildString {
@@ -1459,6 +1476,8 @@ private fun buildMarkdownSegments(
                     children()
                 }
             }
+            is HtmlBlock -> emitHtmlImages(node.literal)
+            is HtmlInline -> emitHtmlImages(node.literal)
             is Paragraph -> {
                 children()
                 builder.append(if (node.parent is ListItem) "\n" else "\n\n")

@@ -61,4 +61,25 @@ class OpmlAndMarkdownTest {
         history.record("branch")
         assertFalse(history.canRedo)
     }
+
+    @Test
+    fun feedHtmlAndRelativeImagesArePreserved() {
+        val rss = """
+            <rss version="2.0"><channel><title>Demo</title>
+            <item>
+                <guid>1</guid>
+                <title>Photo Post</title>
+                <link>https://puremix.ethna.me/2026-ai/</link>
+                <description><![CDATA[<p>Intro text</p><p><img src="cover.webp" alt="Cover" /></p>]]></description>
+            </item></channel></rss>
+        """.trimIndent()
+        val feed = parseFeed(rss, "https://puremix.ethna.me/rss.xml")!!
+        val entry = feed.entries.single()
+        assertEquals("markdown", entry.format)
+        assertTrue(entry.body.contains("![Cover](https://puremix.ethna.me/2026-ai/cover.webp)"))
+        assertEquals(
+            "https://puremix.ethna.me/2026-ai/cover.webp",
+            extractLeadImageUrl("![Cover](cover.webp)", "https://puremix.ethna.me/2026-ai/"),
+        )
+    }
 }
