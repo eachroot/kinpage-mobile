@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -656,6 +657,7 @@ private fun EditorialArticleReader(
     }
 }
 
+@Immutable
 private sealed interface ArticleSegment {
     data class TextBlock(val text: AnnotatedString) : ArticleSegment
     data class ImageBlock(val url: String, val caption: String) : ArticleSegment

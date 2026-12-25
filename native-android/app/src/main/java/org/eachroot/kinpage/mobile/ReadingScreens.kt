@@ -144,12 +144,14 @@ internal fun ReadingHome(
     val hairline = colors.outlineVariant
 
     val query = searchQuery.trim()
-    val visibleEntries = if (query.isEmpty()) model.entries else model.entries.filter { e ->
-        e.title.contains(query, ignoreCase = true) ||
-            e.source.contains(query, ignoreCase = true) ||
-            e.body.contains(query, ignoreCase = true)
+    val visibleEntries = remember(model.entries, query) {
+        if (query.isEmpty()) model.entries else model.entries.filter { e ->
+            e.title.contains(query, ignoreCase = true) ||
+                e.source.contains(query, ignoreCase = true) ||
+                e.body.contains(query, ignoreCase = true)
+        }
     }
-    val unreadCount = model.entries.count { !it.read }
+    val unreadCount = remember(model.entries) { model.entries.count { !it.read } }
     val hasUnread = unreadCount > 0
     val todayKicker = remember(wording.chinese) { formatMastheadDate(wording) }
 

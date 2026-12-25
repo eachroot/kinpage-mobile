@@ -1,6 +1,7 @@
 package org.eachroot.kinpage.mobile
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -12,10 +13,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+@Immutable
 internal data class PendingPair(val offer: PairingOffer, val token: String, val name: String) {
     fun matches(target: String) = offer.identity == target
 }
 
+@Immutable
 internal data class Devices(
     val list: List<DesktopConnection>, val activeIdentity: String?, val pending: PendingPair? = null,
 ) {

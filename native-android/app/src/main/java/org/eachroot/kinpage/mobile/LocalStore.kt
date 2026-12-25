@@ -1,6 +1,7 @@
 package org.eachroot.kinpage.mobile
 
 import android.content.ContentValues
+import androidx.compose.runtime.Immutable
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
@@ -8,6 +9,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
 import java.util.UUID
 
+@Immutable
 internal data class Draft(
     val id: String,
     val title: String,
@@ -24,6 +26,7 @@ internal data class Draft(
     val siteId: String? = null,
 )
 
+@Immutable
 internal data class Publication(
     val draftId: String,
     val identity: String,
@@ -49,8 +52,11 @@ internal fun publicationBody(
         .put("title", title.trim()).put("content", content).toString()
 }
 
+@Immutable
 internal data class Subscription(val id: String, val title: String, val url: String, val refreshedAt: Long)
+@Immutable
 internal data class EntryRef(val subscriptionId: String, val id: String)
+@Immutable
 internal data class SavedEntry(
     val ref: EntryRef,
     val title: String,

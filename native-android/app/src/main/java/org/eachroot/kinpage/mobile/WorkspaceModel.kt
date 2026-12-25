@@ -2,6 +2,7 @@ package org.eachroot.kinpage.mobile
 
 import android.app.Application
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,8 +25,10 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 internal enum class Presence { Unknown, Online, Offline, PhoneOffline, Attention }
+@Immutable
 internal data class RemoteSelection(val identity: String, val desktopId: String, val taskId: String)
 
+@Immutable
 internal data class TaskRow(
     val identity: String, val local: Publication?, val task: PublishTask?,
 ) {

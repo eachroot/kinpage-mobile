@@ -1,5 +1,6 @@
 package org.eachroot.kinpage.mobile
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -46,6 +47,7 @@ internal fun httpsOrigin(raw: String): String? {
 
 internal fun uuid(value: String?): String? = value?.takeIf(uuidPattern::matches)?.lowercase(Locale.ROOT)
 
+@Immutable
 internal data class PairingOffer(val origin: String, val host: String, val code: String) {
     val identity: String get() = "$origin/remote/v1/desktops/$host"
 }
@@ -88,6 +90,7 @@ internal fun validDeviceName(raw: String): String = raw.trim().takeIf {
     it.isNotEmpty() && it.toByteArray().size <= 160 && it.none { character -> character.isISOControl() }
 } ?: throw KinPageError(Issue.Name)
 
+@Immutable
 internal sealed interface DesktopConnection {
     val identity: String
     val name: String
@@ -137,8 +140,10 @@ internal fun relayConnection(
     )
 }
 
+@Immutable
 internal data class Site(val id: String, val name: String, val canPublish: Boolean)
 
+@Immutable
 internal data class DailyDesk(
     val date: String,
     val calendarText: String,
@@ -152,6 +157,7 @@ internal data class DailyDesk(
     }
 }
 
+@Immutable
 internal data class Workspace(
     val desktopId: String,
     val sites: List<Site>,
@@ -184,6 +190,7 @@ internal data class Workspace(
 
 internal enum class DesktopArticleStatus { draft, published }
 
+@Immutable
 internal data class DesktopArticle(
     val articleId: String,
     val siteId: String,
@@ -202,6 +209,7 @@ internal enum class TaskStatus {
     val finished: Boolean get() = this == completed || this == failed
 }
 
+@Immutable
 internal data class PublishTask(
     val id: String,
     val desktopId: String,
