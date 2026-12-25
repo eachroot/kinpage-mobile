@@ -158,11 +158,13 @@ internal data class Workspace(
     val supportsImages: Boolean,
     val supportsArticles: Boolean = false,
     val daily: DailyDesk? = null,
+    val writingStats: WritingStats? = null,
 ) {
     fun toJson() = JSONObject().put("desktopId", desktopId).put("publishTasksVersion", 1)
         .put("publishImagesVersion", if (supportsImages) 1 else 0)
         .put("articlesVersion", if (supportsArticles) 1 else 0)
         .apply {
+            writingStats?.writeTo(this)
             daily?.let { d ->
                 put(
                     "daily",
@@ -267,6 +269,7 @@ internal fun parseWorkspace(json: JSONObject): Workspace {
         json.wholeNumber("publishImagesVersion") == 1L,
         (json.wholeNumber("articlesVersion") ?: 0L) >= 1L,
         daily,
+        parseWritingStats(json, daily?.date),
     )
 }
 

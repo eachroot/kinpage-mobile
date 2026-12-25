@@ -20,164 +20,147 @@ internal data class CalendarDayCell(
     val hasEntry: Boolean get() = count > 0
 }
 
-internal enum class BadgeId {
-    FirstDraft,
-    ThousandChars,
-    ThreeDayStreak,
-    SevenDayStreak,
-    VisualStory,
-    FirstPublish,
+internal enum class BadgeId(
+    val wire: String,
+    val titleZh: String,
+    val titleEn: String,
+    val goals: List<Int>,
+) {
+    ActiveDays("active_days", "累计写作天数", "Active Days", listOf(1, 7, 30, 100, 365)),
+    Streak("streak", "连续写作记录", "Best Streak", listOf(2, 7, 14, 30, 100)),
+    Published("published", "文章发布里程碑", "Published Posts", listOf(1, 5, 20, 50, 100)),
+    Planet("planet", "星球上线纪念", "Live Planets", listOf(1, 3, 5, 10)),
 }
 
 internal data class WritingBadge(
     val id: BadgeId,
-    val titleZh: String,
-    val titleEn: String,
-    val descZh: String,
-    val descEn: String,
-    val progress: Float,
-    val progressTextZh: String,
-    val progressTextEn: String,
+    val value: Int,
+    val tier: Int,
+    val currentGoal: Int,
+    val nextGoal: Int,
     val unlocked: Boolean,
-)
+    val progress: Float,
+) {
+    val titleZh get() = id.titleZh
+    val titleEn get() = id.titleEn
+    val descZh get() = when (id) {
+        BadgeId.ActiveDays -> "累计活跃 $value 天"
+        BadgeId.Streak -> "最长连续 $value 天"
+        BadgeId.Published -> "已发布 $value 篇文章"
+        BadgeId.Planet -> "已发布 $value 个站点"
+    }
+    val descEn get() = when (id) {
+        BadgeId.ActiveDays -> "$value active days"
+        BadgeId.Streak -> "$value-day streak"
+        BadgeId.Published -> "$value posts published"
+        BadgeId.Planet -> "$value sites published"
+    }
+    val progressTextZh get() = if (nextGoal == 0) "已满级" else "$value/$nextGoal"
+    val progressTextEn get() = if (nextGoal == 0) "Max tier" else "$value/$nextGoal"
+}
 
 internal data class WritingStats(
-    val totalChars: Int,
+    val totalChars: Long,
     val totalDrafts: Int,
     val publishedCount: Int,
     val activeDaysCount: Int,
     val currentStreak: Int,
-    val calendar: List<CalendarDayCell>,
+    val bestStreak: Int,
+    val today: LocalDate,
+    val activeDates: Set<LocalDate>,
     val badges: List<WritingBadge>,
 ) {
-    val unlockedCount: Int get() = badges.count { it.unlocked }
+    val unlockedCount get() = badges.count { it.unlocked }
+    val calendar: List<CalendarDayCell> by lazy {
+        val first = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)).minusDays(34)
+        (0L..34L).map { offset ->
+            val date = first.plusDays(offset)
+            CalendarDayCell(date, if (date in activeDates) 1 else 0, date == today, date > today)
+        }
+    }
 }
+
+// Preserve the desktop snapshot offline. Only the current run and calendar
+// depend on the day. Local drafts never change a desktop's earned tiers.
+internal fun WritingStats.forOfflineDay(day: LocalDate): WritingStats =
+    if (day <= today) this else copy(today = day, currentStreak = currentRun(activeDates, day))
+
+private fun currentRun(dates: Set<LocalDate>, today: LocalDate): Int {
+    var cursor = if (today in dates) today else today.minusDays(1)
+    var run = 0
+    while (cursor in dates) {
+        run++
+        cursor = cursor.minusDays(1)
+    }
+    return run
+}
+
+// Same thresholds and next-goal progress as store.ComputeWritingBadges.
+// Used only when no current or cached desktop snapshot is available.
+private fun localBadge(id: BadgeId, value: Int): WritingBadge {
+    val tier = id.goals.count { it <= value }
+    val current = id.goals.getOrNull(tier - 1) ?: 0
+    val next = id.goals.getOrNull(tier) ?: 0
+    return WritingBadge(id, value, tier, current, next, tier > 0, if (next == 0) 1f else value.toFloat() / next)
+}
+
+internal fun writingChars(body: String): Int =
+    body.codePointCount(0, body.length) - body.count { it == ' ' || it == '\t' || it == '\n' || it == '\r' }
 
 internal fun computeWritingStats(
     drafts: List<Draft>,
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
+    // null means the desktop has no article mirror. An empty response is authoritative.
+    articles: List<DesktopArticle>? = null,
+    publishedSites: Set<String> = emptySet(),
 ): WritingStats {
-    val totalDrafts = drafts.size
-    val totalChars = drafts.sumOf { maxOf(it.charCount, it.content.trim().length) }
-    val publishedCount = drafts.count { it.publishedAt != null }
-    val photoCount = drafts.count { it.hasPhoto || it.photo != null }
-
-    val countsByDate = mutableMapOf<LocalDate, Int>()
+    val dates = sortedSetOf<LocalDate>()
+    val sites = publishedSites.toMutableSet()
+    var chars = 0L
+    var posts = 0
+    var saved = 0
+    fun record(created: Long?, modified: Long, count: Int, published: Boolean) {
+        val first = created?.takeIf { it > 0 } ?: modified
+        if (first > 0) dates += Instant.ofEpochMilli(first).atZone(zone).toLocalDate()
+        if (modified > first) dates += Instant.ofEpochMilli(modified).atZone(zone).toLocalDate()
+        chars += count
+        if (published) posts++ else saved++
+    }
+    val local = drafts.associateBy { it.id.lowercase() }
+    val mirrored = mutableSetOf<String>()
+    for (article in articles.orEmpty()) {
+        val key = article.articleId.lowercase()
+        mirrored += key
+        // A preview is truncated and cannot supply a full-body character count.
+        val count = article.content?.let(::writingChars) ?: local[key]?.charCount ?: 0
+        record(article.publishedAt ?: local[key]?.createdAt, article.updatedAt, count, article.status == DesktopArticleStatus.published)
+    }
     for (draft in drafts) {
-        val updatedDate = Instant.ofEpochMilli(draft.updatedAt).atZone(zone).toLocalDate()
-        countsByDate[updatedDate] = (countsByDate[updatedDate] ?: 0) + 1
-        draft.publishedAt?.let { pubAt ->
-            val pubDate = Instant.ofEpochMilli(pubAt).atZone(zone).toLocalDate()
-            if (pubDate != updatedDate) {
-                countsByDate[pubDate] = (countsByDate[pubDate] ?: 0) + 1
-            }
+        if (draft.publishedAt != null) {
+            (draft.siteId ?: draft.siteName)?.let { sites += it }
+            // A local receipt outlives the remote article, including after deletion.
+            if (articles != null) continue
         }
+        if (draft.id.lowercase() in mirrored) continue
+        record(draft.createdAt, maxOf(draft.updatedAt, draft.publishedAt ?: 0L), draft.charCount, draft.publishedAt != null)
     }
-
-    val activeDates = countsByDate.keys
-    val streakStart = when {
-        today in activeDates -> today
-        today.minusDays(1) in activeDates -> today.minusDays(1)
-        else -> null
+    var best = 0
+    var run = 0
+    var previous: LocalDate? = null
+    for (day in dates) {
+        run = if (previous?.plusDays(1) == day) run + 1 else 1
+        best = maxOf(run, best)
+        previous = day
     }
-    var currentStreak = 0
-    if (streakStart != null) {
-        var cursor: LocalDate = streakStart
-        while (cursor in activeDates) {
-            currentStreak++
-            cursor = cursor.minusDays(1)
-        }
-    }
-
-    val endSunday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
-    val startMonday = endSunday.minusDays(34)
-    val calendar = (0L..34L).map { offset ->
-        val date = startMonday.plusDays(offset)
-        CalendarDayCell(
-            date = date,
-            count = countsByDate[date] ?: 0,
-            isToday = date == today,
-            isFuture = date.isAfter(today),
-        )
-    }
-
-    val badges = listOf(
-        WritingBadge(
-            id = BadgeId.FirstDraft,
-            titleZh = "初笔启程",
-            titleEn = "First Draft",
-            descZh = "在手机上写下第 1 篇草稿",
-            descEn = "Create your first draft on this phone",
-            progress = (totalDrafts.coerceAtMost(1)).toFloat(),
-            progressTextZh = "${totalDrafts.coerceAtMost(1)}/1 篇",
-            progressTextEn = "${totalDrafts.coerceAtMost(1)}/1",
-            unlocked = totalDrafts >= 1,
-        ),
-        WritingBadge(
-            id = BadgeId.ThousandChars,
-            titleZh = "千字笔耕",
-            titleEn = "1K Words",
-            descZh = "累计写作达到 1,000 字",
-            descEn = "Reach 1,000 characters written",
-            progress = (totalChars / 1000f).coerceIn(0f, 1f),
-            progressTextZh = "${totalChars.coerceAtMost(1000)}/1000 字",
-            progressTextEn = "${totalChars.coerceAtMost(1000)}/1000",
-            unlocked = totalChars >= 1000,
-        ),
-        WritingBadge(
-            id = BadgeId.ThreeDayStreak,
-            titleZh = "连写三日",
-            titleEn = "3-Day Streak",
-            descZh = "连续写作 3 天",
-            descEn = "Write for 3 consecutive days",
-            progress = (currentStreak / 3f).coerceIn(0f, 1f),
-            progressTextZh = "${currentStreak.coerceAtMost(3)}/3 天",
-            progressTextEn = "${currentStreak.coerceAtMost(3)}/3d",
-            unlocked = currentStreak >= 3,
-        ),
-        WritingBadge(
-            id = BadgeId.SevenDayStreak,
-            titleZh = "一周不辍",
-            titleEn = "7-Day Streak",
-            descZh = "连续 7 天保持写作习惯",
-            descEn = "Write for 7 consecutive days",
-            progress = (currentStreak / 7f).coerceIn(0f, 1f),
-            progressTextZh = "${currentStreak.coerceAtMost(7)}/7 天",
-            progressTextEn = "${currentStreak.coerceAtMost(7)}/7d",
-            unlocked = currentStreak >= 7,
-        ),
-        WritingBadge(
-            id = BadgeId.VisualStory,
-            titleZh = "图文并茂",
-            titleEn = "Visual Story",
-            descZh = "为至少 1 篇文章配上照片",
-            descEn = "Attach a photo to at least 1 draft",
-            progress = (photoCount.coerceAtMost(1)).toFloat(),
-            progressTextZh = "${photoCount.coerceAtMost(1)}/1 张",
-            progressTextEn = "${photoCount.coerceAtMost(1)}/1",
-            unlocked = photoCount >= 1,
-        ),
-        WritingBadge(
-            id = BadgeId.FirstPublish,
-            titleZh = "首次发布",
-            titleEn = "Published",
-            descZh = "通过桌面端成功发布第 1 篇文章",
-            descEn = "Publish your first article via desktop",
-            progress = (publishedCount.coerceAtMost(1)).toFloat(),
-            progressTextZh = "${publishedCount.coerceAtMost(1)}/1 篇",
-            progressTextEn = "${publishedCount.coerceAtMost(1)}/1",
-            unlocked = publishedCount >= 1,
-        ),
-    )
-
     return WritingStats(
-        totalChars = totalChars,
-        totalDrafts = totalDrafts,
-        publishedCount = publishedCount,
-        activeDaysCount = activeDates.size,
-        currentStreak = currentStreak,
-        calendar = calendar,
-        badges = badges,
+        totalChars = chars, totalDrafts = saved, publishedCount = posts, activeDaysCount = dates.size,
+        currentStreak = currentRun(dates, today), bestStreak = best, today = today, activeDates = dates,
+        badges = listOf(
+            localBadge(BadgeId.ActiveDays, dates.size),
+            localBadge(BadgeId.Streak, best),
+            localBadge(BadgeId.Published, posts),
+            localBadge(BadgeId.Planet, sites.size),
+        ),
     )
 }

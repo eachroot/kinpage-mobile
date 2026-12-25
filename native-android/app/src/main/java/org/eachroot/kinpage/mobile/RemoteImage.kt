@@ -100,6 +100,33 @@ internal fun RemoteArticleImage(
 }
 
 @Composable
+internal fun rememberRemoteImageBitmap(url: String?): State<ImageBitmap?> {
+    val safeUrl = url?.let(::httpsUri)?.toASCIIString()
+    return key(safeUrl) {
+        produceState(initialValue = safeUrl?.let(RemoteImageCache::get)) {
+            if (safeUrl == null || value != null) return@produceState
+            val fetched = withContext(Dispatchers.IO) { fetchRemoteBitmap(safeUrl) }
+            if (fetched != null) {
+                RemoteImageCache.put(safeUrl, fetched)
+                value = fetched
+            }
+        }
+    }
+}
+
+private val MarkdownImageRegex = Regex("""!\[[^\]]*]\((https://[^)\s]+)\)""")
+private val HtmlImageRegex = Regex("""<img[^>]+src=["'](https://[^"']+)["']""", RegexOption.IGNORE_CASE)
+
+internal fun extractLeadImageUrl(body: String): String? {
+    if (body.isBlank()) return null
+    val md = MarkdownImageRegex.find(body)?.groupValues?.getOrNull(1)
+    if (md != null) return httpsUri(md)?.toASCIIString()
+    val html = HtmlImageRegex.find(body)?.groupValues?.getOrNull(1)
+    if (html != null) return httpsUri(html)?.toASCIIString()
+    return null
+}
+
+@Composable
 internal fun rememberDailyBackdropBitmap(url: String?): State<ImageBitmap?> {
     val context = LocalContext.current
     val safeUrl = url?.let(::httpsUri)?.toASCIIString()

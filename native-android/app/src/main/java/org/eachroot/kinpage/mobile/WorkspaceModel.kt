@@ -2,6 +2,7 @@ package org.eachroot.kinpage.mobile
 
 import android.app.Application
 import android.net.Uri
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 internal enum class Presence { Unknown, Online, Offline, PhoneOffline, Attention }
 internal data class RemoteSelection(val identity: String, val desktopId: String, val taskId: String)
@@ -87,6 +89,30 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         private set
 
     val activeDevice get() = devices.active
+    private var localDay by mutableStateOf(LocalDate.now())
+    val writingStats by derivedStateOf {
+        val space = workspace
+        val synced = space?.writingStats
+        if (synced != null) {
+            if (presence == Presence.Online) synced else synced.forOfflineDay(localDay)
+        } else {
+            val identity = activeDevice?.identity
+            val liveSites = space?.sites.orEmpty().mapTo(hashSetOf()) { it.id }
+            val matching = localPublications.filter {
+                it.identity == identity && it.desktopId == space?.desktopId && it.siteId in liveSites
+            }.mapTo(hashSetOf()) { it.draftId }
+            val published = desktopTasks.filter {
+                it.desktopId == space?.desktopId && it.siteId in liveSites && it.status == TaskStatus.completed
+            }.mapTo(hashSetOf()) { it.siteId }
+            computeWritingStats(
+                drafts.filter { identity == null || !it.locked || it.id in matching },
+                today = localDay,
+                articles = desktopArticles.takeIf { space?.supportsArticles == true },
+                publishedSites = published,
+            )
+        }
+    }
+
     val taskRows: List<TaskRow>
         get() {
             val identity = activeDevice?.identity
@@ -165,6 +191,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         val nextBody = content ?: current.content
         val updated = current.copy(
             title = nextTitle, content = nextBody, preview = nextBody.take(180), updatedAt = System.currentTimeMillis(),
+            charCount = writingChars(nextBody),
         )
         draft = updated
         drafts = drafts.map { if (it.id == id) updated else it }.sortedByDescending { it.updatedAt }
@@ -343,6 +370,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
     }
 
     fun refresh() {
+        localDay = LocalDate.now()
         if (!ready || !phoneConnected) return
         if (refreshJob?.isActive == true) {
             refreshAgain = true
@@ -357,6 +385,10 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
                 if (activeDevice !== chosen || !phoneConnected) return@launch
                 withContext(Dispatchers.IO) { app.store.cacheWorkspace(chosen.identity, loaded) }
                 if (activeDevice !== chosen || !phoneConnected) return@launch
+                if (workspace?.desktopId != loaded.desktopId) {
+                    desktopArticles = emptyList()
+                    desktopTasks = emptyList()
+                }
                 workspace = loaded
                 presence = Presence.Online
                 connectionIssue = null

@@ -372,7 +372,7 @@ internal fun SettingsHome(model: WorkspaceModel, back: () -> Unit, desktops: () 
     val sourceCount = model.sources.size
     val entryCount = model.entries.size
     val active = model.activeDevice
-    val stats = remember(model.drafts) { computeWritingStats(model.drafts) }
+    val stats = model.writingStats
     val prefs = LocalAppPrefs.current
     val context = LocalContext.current
     var notifyGranted by remember {

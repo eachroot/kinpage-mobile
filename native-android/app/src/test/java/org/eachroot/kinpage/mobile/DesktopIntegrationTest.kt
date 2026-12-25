@@ -41,6 +41,15 @@ class DesktopIntegrationTest {
             val workspace = client.workspace(desktop)
             assertTrue(workspace.supportsArticles)
             val daily = requireNotNull(workspace.daily)
+            val stats = requireNotNull(workspace.writingStats)
+            assertEquals(daily.date, stats.today.toString())
+            assertEquals(BadgeId.entries.toList(), stats.badges.map { it.id })
+            assertEquals(if (phase == "drop") 0 else 1, stats.publishedCount)
+            assertEquals(if (phase == "drop") 0L else 22L, stats.totalChars)
+            val published = stats.badges.single { it.id == BadgeId.Published }
+            assertEquals(phase != "drop", published.unlocked)
+            assertEquals(if (phase == "drop") 0f else 0.2f, published.progress, 0.00001f)
+            assertEquals(stats, parseWorkspace(workspace.toJson()).writingStats)
             java.time.LocalDate.parse(daily.date)
             assertTrue(daily.calendarText.isNotBlank() && daily.quote.isNotBlank())
             val day = daily.date.substring(5).let { if (it == "02-29") "02-28" else it }

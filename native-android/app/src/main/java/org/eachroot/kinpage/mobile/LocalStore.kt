@@ -18,8 +18,10 @@ internal data class Draft(
     val publishedAt: Long?,
     val locked: Boolean,
     val preview: String = content.take(180),
-    val charCount: Int = content.trim().length,
+    val charCount: Int = writingChars(content),
     val hasPhoto: Boolean = photo != null,
+    val createdAt: Long = updatedAt,
+    val siteId: String? = null,
 )
 
 internal data class Publication(
@@ -63,7 +65,12 @@ internal data class SavedEntry(
 
 internal enum class ReadingFilter { All, Unread, Starred }
 
-internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage.db", null, 3) {
+// SQLite length counts Unicode code points. Ignore the same four characters
+// as the desktop while keeping the full bodies out of the draft list.
+private const val draftCharsSql =
+    "length(replace(replace(replace(replace(content, ' ', ''), char(9), ''), char(10), ''), char(13), ''))"
+
+internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage.db", null, 4) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -107,7 +114,7 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
                 PRIMARY KEY (identity, desktopId, taskId)
             )
         """.trimIndent())
-        onUpgrade(db, 1, 3)
+        onUpgrade(db, 1, 4)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -124,16 +131,20 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE cached_articles ADD COLUMN content TEXT")
         }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE drafts ADD COLUMN createdAt INTEGER")
+            db.execSQL("UPDATE drafts SET createdAt = updatedAt WHERE createdAt IS NULL")
+        }
     }
 
     fun drafts(): List<Draft> = readableDatabase.queryRows("""
-        SELECT id, title, '' AS content, NULL AS imageBase64, updatedAt, siteId, siteName, publishedAt,
-               substr(content, 1, 180) AS preview, length(trim(content)) AS charCount,
+        SELECT id, title, '' AS content, NULL AS imageBase64, createdAt, updatedAt, siteId, siteName, publishedAt,
+               substr(content, 1, 180) AS preview, $draftCharsSql AS charCount,
                (imageBase64 IS NOT NULL) AS hasPhoto FROM drafts ORDER BY updatedAt DESC, id
     """.trimIndent(), read = Cursor::draft)
 
     fun draft(id: String): Draft? = readableDatabase.queryRows("""
-        SELECT *, substr(content, 1, 180) AS preview, length(trim(content)) AS charCount,
+        SELECT *, substr(content, 1, 180) AS preview, $draftCharsSql AS charCount,
                (imageBase64 IS NOT NULL) AS hasPhoto FROM drafts WHERE id = ?
     """.trimIndent(), arrayOf(id), Cursor::draft).firstOrNull()
 
@@ -147,7 +158,7 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         writableDatabase.insertOrThrow("drafts", null, values(
-            "id" to id, "title" to title, "content" to content, "imageBase64" to photo, "updatedAt" to now,
+            "id" to id, "title" to title, "content" to content, "imageBase64" to photo, "createdAt" to now, "updatedAt" to now,
         ))
         return Draft(id, title, content, photo, now, null, null, false)
     }
@@ -430,7 +441,7 @@ private const val entryJoin = "FROM entries AS e JOIN subscriptions AS s ON s.id
 private fun Cursor.draft() = Draft(
     str("id"), str("title"), str("content"), nullable("imageBase64"), long("updatedAt"), nullable("siteName"),
     nullableLong("publishedAt"), nullable("siteId") != null, str("preview"),
-    long("charCount").toInt(), long("hasPhoto") == 1L,
+    long("charCount").toInt(), long("hasPhoto") == 1L, nullableLong("createdAt") ?: long("updatedAt"), nullable("siteId"),
 )
 
 private fun Cursor.publication(): Publication {

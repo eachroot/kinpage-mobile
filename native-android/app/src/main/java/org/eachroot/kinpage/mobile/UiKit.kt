@@ -759,6 +759,32 @@ internal fun ConfirmDialog(
 
 internal fun displayTime(value: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(value))
 
+internal fun formatMastheadDate(wording: Language, epochMillis: Long = System.currentTimeMillis()): String {
+    val date = java.time.Instant.ofEpochMilli(epochMillis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toLocalDate()
+    return if (wording.chinese) {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("M月d日 · EEEE", java.util.Locale.SIMPLIFIED_CHINESE)
+        date.format(formatter)
+    } else {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("EEEE · MMM d", java.util.Locale.US)
+        date.format(formatter).uppercase(java.util.Locale.US)
+    }
+}
+
+internal fun formatEditorialDate(wording: Language, epochMillis: Long): String {
+    val date = java.time.Instant.ofEpochMilli(epochMillis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toLocalDate()
+    return if (wording.chinese) {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日", java.util.Locale.SIMPLIFIED_CHINESE)
+        date.format(formatter)
+    } else {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US)
+        date.format(formatter).uppercase(java.util.Locale.US)
+    }
+}
+
 internal fun Context.openPage(value: String) {
     val url = httpsUri(value) ?: return
     try {

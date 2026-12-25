@@ -244,16 +244,14 @@ private fun DrawScope.drawSparkle(center: Offset, radius: Float, color: Color) {
 }
 
 internal fun badgeAccentColor(id: BadgeId): Color = when (id) {
-    BadgeId.FirstDraft -> Color(0xff007aff)
-    BadgeId.ThousandChars -> Color(0xffd97706)
-    BadgeId.ThreeDayStreak -> Color(0xffea580c)
-    BadgeId.SevenDayStreak -> Color(0xff7c3aed)
-    BadgeId.VisualStory -> Color(0xff0d9488)
-    BadgeId.FirstPublish -> Color(0xff16a34a)
+    BadgeId.ActiveDays -> Color(0xff007aff)
+    BadgeId.Published -> Color(0xffd97706)
+    BadgeId.Streak -> Color(0xffea580c)
+    BadgeId.Planet -> Color(0xff16a34a)
 }
 
 /**
- * Custom vector medal artwork for each of the 6 writing achievements.
+ * Custom vector medal artwork for the desktop writing achievements.
  * Unlocked: multi-ring enamel disc with crisp white vector emblem.
  * Locked: refined dashed blueprint ring with muted vector silhouette.
  */
@@ -314,7 +312,7 @@ internal fun BadgeMedalGraphic(
         val stroke = Stroke(width = (r * 0.09f).coerceAtLeast(1.4.dp.toPx()), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
         when (id) {
-            BadgeId.FirstDraft -> {
+            BadgeId.ActiveDays -> {
                 // Fountain pen nib
                 val nib = Path().apply {
                     moveTo(cx, cy - u * 1.05f)
@@ -329,7 +327,7 @@ internal fun BadgeMedalGraphic(
                 drawCircle(glyphColor, radius = u * 0.16f, center = Offset(cx, cy + u * 0.15f))
             }
 
-            BadgeId.ThousandChars -> {
+            BadgeId.Published -> {
                 // Stacked manuscript pages
                 drawRoundRect(
                     color = glyphColor.copy(alpha = 0.55f),
@@ -350,7 +348,7 @@ internal fun BadgeMedalGraphic(
                 drawLine(glyphColor, Offset(cx - u * 0.45f, cy + u * 0.60f), Offset(cx - u * 0.05f, cy + u * 0.60f), stroke.width, StrokeCap.Round)
             }
 
-            BadgeId.ThreeDayStreak -> {
+            BadgeId.Streak -> {
                 // Stylized streak flame
                 val flame = Path().apply {
                     moveTo(cx + u * 0.08f, cy - u * 1.05f)
@@ -367,47 +365,7 @@ internal fun BadgeMedalGraphic(
                 }
             }
 
-            BadgeId.SevenDayStreak -> {
-                // 3-peak crown
-                val crown = Path().apply {
-                    moveTo(cx - u * 0.92f, cy + u * 0.62f)
-                    lineTo(cx - u * 0.98f, cy - u * 0.35f)
-                    lineTo(cx - u * 0.42f, cy + u * 0.08f)
-                    lineTo(cx, cy - u * 0.78f)
-                    lineTo(cx + u * 0.42f, cy + u * 0.08f)
-                    lineTo(cx + u * 0.98f, cy - u * 0.35f)
-                    lineTo(cx + u * 0.92f, cy + u * 0.62f)
-                    close()
-                }
-                if (unlocked) {
-                    drawPath(crown, glyphColor)
-                } else {
-                    drawPath(crown, glyphColor, style = stroke)
-                }
-                drawCircle(glyphColor, radius = u * 0.14f, center = Offset(cx, cy - u * 0.92f))
-            }
-
-            BadgeId.VisualStory -> {
-                // Polaroid / mountain photo frame
-                drawRoundRect(
-                    color = glyphColor,
-                    topLeft = Offset(cx - u * 0.92f, cy - u * 0.80f),
-                    size = Size(u * 1.84f, u * 1.60f),
-                    cornerRadius = CornerRadius(u * 0.24f),
-                    style = stroke,
-                )
-                drawCircle(glyphColor, radius = u * 0.18f, center = Offset(cx - u * 0.38f, cy - u * 0.28f))
-                val mtn = Path().apply {
-                    moveTo(cx - u * 0.75f, cy + u * 0.62f)
-                    lineTo(cx - u * 0.18f, cy + u * 0.02f)
-                    lineTo(cx + u * 0.18f, cy + u * 0.36f)
-                    lineTo(cx + u * 0.48f, cy + u * 0.08f)
-                    lineTo(cx + u * 0.78f, cy + u * 0.62f)
-                }
-                drawPath(mtn, glyphColor, style = stroke)
-            }
-
-            BadgeId.FirstPublish -> {
+            BadgeId.Planet -> {
                 // Origami paper plane
                 val plane = Path().apply {
                     moveTo(cx + u * 0.96f, cy - u * 0.82f)

@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -137,13 +139,7 @@ internal fun ReadingHome(
     }
     val unreadCount = model.entries.count { !it.read }
     val hasUnread = unreadCount > 0
-    val todayKicker = remember {
-        DateUtils.formatDateTime(
-            context,
-            System.currentTimeMillis(),
-            DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH,
-        ).uppercase()
-    }
+    val todayKicker = remember(wording.chinese) { formatMastheadDate(wording) }
 
     Column(Modifier.fillMaxSize().background(paperBg)) {
         // Editorial Magazine Masthead
@@ -399,65 +395,84 @@ internal fun ReadingHome(
                                     else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
                                     DateUtils.formatDateTime(context, it, flags)
                                 }
-                                Column(
+                                val thumbUrl = remember(item.body) { extractLeadImageUrl(item.body) }
+                                val thumbBitmap by rememberRemoteImageBitmap(thumbUrl)
+                                Row(
                                     Modifier
                                         .fillMaxWidth()
                                         .clickable(role = Role.Button, onClick = { open(item.ref) })
                                         .padding(vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.Top,
                                 ) {
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    Column(
+                                        Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
-                                        if (!item.read) {
-                                            Box(Modifier.size(7.dp).background(colors.primary, CircleShape))
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (!item.read) {
+                                                Box(Modifier.size(7.dp).background(colors.primary, CircleShape))
+                                            }
+                                            Text(
+                                                item.source,
+                                                Modifier.weight(1f),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (!item.read) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (!item.read) colors.primary else inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (item.starred) {
+                                                Icon(
+                                                    Icons.Filled.Star,
+                                                    wording("已收藏", "Saved"),
+                                                    Modifier.size(14.dp),
+                                                    tint = colors.secondary,
+                                                )
+                                            }
+                                            if (timeText != null) {
+                                                Text(
+                                                    timeText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = inkMuted,
+                                                )
+                                            }
                                         }
                                         Text(
-                                            item.source,
-                                            Modifier.weight(1f),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (!item.read) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (!item.read) colors.primary else inkMuted,
-                                            maxLines = 1,
+                                            item.title.ifBlank { wording("无标题文章", "Untitled article") },
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = FontFamily.Serif,
+                                                fontSize = 17.5.sp,
+                                                lineHeight = 24.sp,
+                                                fontWeight = if (item.read) FontWeight.Medium else FontWeight.Bold,
+                                            ),
+                                            color = if (item.read) inkPrimary.copy(alpha = 0.68f) else inkPrimary,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (item.starred) {
-                                            Icon(
-                                                Icons.Filled.Star,
-                                                wording("已收藏", "Saved"),
-                                                Modifier.size(14.dp),
-                                                tint = colors.secondary,
-                                            )
-                                        }
-                                        if (timeText != null) {
+                                        if (item.body.isNotBlank()) {
                                             Text(
-                                                timeText,
-                                                style = MaterialTheme.typography.labelSmall,
+                                                item.body.replace("\n", " ").trim(),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                                                 color = inkMuted,
                                             )
                                         }
                                     }
-                                    Text(
-                                        item.title.ifBlank { wording("无标题文章", "Untitled article") },
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontFamily = FontFamily.Serif,
-                                            fontSize = 17.5.sp,
-                                            lineHeight = 24.sp,
-                                            fontWeight = if (item.read) FontWeight.Medium else FontWeight.Bold,
-                                        ),
-                                        color = if (item.read) inkPrimary.copy(alpha = 0.68f) else inkPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (item.body.isNotBlank()) {
-                                        Text(
-                                            item.body.replace("\n", " ").trim(),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                                            color = inkMuted,
+                                    thumbBitmap?.let { bmp ->
+                                        Image(
+                                            bitmap = bmp,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .padding(top = 4.dp)
+                                                .size(68.dp)
+                                                .clip(RoundedCornerShape(14.dp)),
                                         )
                                     }
                                 }
@@ -494,6 +509,8 @@ private fun EditorialCoverStoryCard(
     onClick: () -> Unit,
 ) {
     val wording = language()
+    val coverUrl = remember(body) { extractLeadImageUrl(body) }
+    val coverBitmap by rememberRemoteImageBitmap(coverUrl)
     Box(
         Modifier
             .fillMaxWidth()
@@ -502,8 +519,16 @@ private fun EditorialCoverStoryCard(
             .clip(RoundedCornerShape(24.dp))
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        // Atmospheric architectural editorial backdrop
-        Canvas(Modifier.fillMaxSize()) {
+        if (coverBitmap != null) {
+            Image(
+                bitmap = coverBitmap!!,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            // Atmospheric architectural editorial backdrop
+            Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             drawRect(
@@ -543,6 +568,7 @@ private fun EditorialCoverStoryCard(
             }
             drawPath(hill, Color(0xff07101c).copy(alpha = 0.74f))
         }
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -566,7 +592,7 @@ private fun EditorialCoverStoryCard(
                     color = Color.White.copy(alpha = 0.16f),
                 ) {
                     Text(
-                        "COVER STORY · ${source.uppercase()}",
+                        if (wording.chinese) "封面推荐 · $source" else "COVER STORY · ${source.uppercase()}",
                         Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -940,9 +966,28 @@ private fun EditorialArticleReader(
                         )
                     }
                 } else {
-                    // Full-bleed atmospheric cover header that melts seamlessly into paperBg
+                    // Full-bleed atmospheric cover header (uses article lead image when available)
+                    val readerCoverUrl = remember(body) { extractLeadImageUrl(body.orEmpty()) }
+                    val readerCoverBitmap by rememberRemoteImageBitmap(readerCoverUrl)
                     Box(Modifier.fillMaxWidth().height(216.dp)) {
-                        Canvas(Modifier.fillMaxSize()) {
+                        if (readerCoverBitmap != null) {
+                            Image(
+                                bitmap = readerCoverBitmap!!,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Black.copy(alpha = 0.34f), Color.Transparent),
+                                        ),
+                                    ),
+                            )
+                        } else {
+                            Canvas(Modifier.fillMaxSize()) {
                             val w = size.width
                             val h = size.height
                             drawRect(
@@ -971,6 +1016,7 @@ private fun EditorialArticleReader(
                                 close()
                             }
                             drawPath(ridge, Color(0xff0b1a2e).copy(alpha = 0.52f))
+                        }
                         }
                         // Soft vertical melt gradient into exact paperBg
                         Box(

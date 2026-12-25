@@ -1,5 +1,6 @@
 package org.eachroot.kinpage.mobile
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,12 +34,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -49,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,17 +65,100 @@ internal fun TasksScreen(
     open: (TaskRow) -> Unit,
 ) {
     val wording = language()
+    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val dark = isKinPageDark()
+    val chipBg = if (dark) Color(0xff2c2c2e) else Color(0xffe5e5ea).copy(alpha = 0.72f)
     val rows = model.taskRows
+    val activeRows = rows.filter { row ->
+        val s = taskResult(row, model, wording)
+        s.working || s.problem || s.warning
+    }
+    val completedRows = rows.filterNot { it in activeRows }
+    val latestVerified = rows.firstOrNull { taskResult(it, model, wording).success }
 
-    PageHeader(if (back == null) wording("发布", "Publish") else wording("发布任务", "Publish Tasks"), back) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = model::refresh, enabled = !model.refreshing && model.activeDevice != null) {
-                Icon(Icons.Default.Refresh, wording("刷新", "Refresh"), tint = colors.primary)
+    if (back == null) {
+        // Editorial Masthead (visually unified with WritingHome & ReadingHome)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    wording("站点发布", "SITE CONSOLE"),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp,
+                    color = colors.primary,
+                )
+                Text(
+                    wording("发布", "Publish"),
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 28.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                    ),
+                    color = colors.onSurface,
+                )
             }
-            if (settings != null) {
-                IconButton(onClick = settings) {
-                    Icon(Icons.Outlined.Settings, wording("设置", "Settings"), tint = colors.primary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = !model.refreshing && model.activeDevice != null,
+                            role = Role.Button,
+                            onClick = model::refresh,
+                        ),
+                    shape = CircleShape,
+                    color = chipBg,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            wording("刷新", "Refresh"),
+                            Modifier.size(18.dp),
+                            tint = if (model.activeDevice != null) colors.onSurface else colors.outline,
+                        )
+                    }
+                }
+                if (settings != null) {
+                    Surface(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = settings),
+                        shape = CircleShape,
+                        color = chipBg,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Outlined.Settings,
+                                wording("设置", "Settings"),
+                                Modifier.size(18.dp),
+                                tint = colors.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        PageHeader(wording("发布任务", "Publish Tasks"), back) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = model::refresh, enabled = !model.refreshing && model.activeDevice != null) {
+                    Icon(Icons.Default.Refresh, wording("刷新", "Refresh"), tint = colors.primary)
+                }
+                if (settings != null) {
+                    IconButton(onClick = settings) {
+                        Icon(Icons.Outlined.Settings, wording("设置", "Settings"), tint = colors.primary)
+                    }
                 }
             }
         }
@@ -81,72 +169,240 @@ internal fun TasksScreen(
         onRefresh = { if (model.activeDevice != null) model.refresh() },
     ) {
         PaperList(bottomSpace = if (back == null) 108.dp else 32.dp, spacing = 14.dp) {
-        item { DesktopConnectionRow(model, desktops) }
-        if (rows.isEmpty() && !model.refreshing) item {
-            EmptyPanel(
-                title = wording("还没有发布任务", "No Publish Tasks"),
-                body = wording("在电脑或手机上发起的发布任务都会显示在这里。", "Publications from the desktop or phone appear here."),
-                icon = Icons.AutoMirrored.Filled.List,
-            )
-        } else if (rows.isNotEmpty()) {
+            // Live Site Console Summary Card
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Section(wording("任务记录", "History"))
-                    KinCard(contentPadding = PaddingValues(0.dp)) {
-                        rows.forEachIndexed { index, row ->
-                            val status = taskResult(row, model, wording)
+                val activeDevice = model.activeDevice
+                val online = model.presence == Presence.Online
+                val attention = model.presence == Presence.Attention
+                val dotColor = when {
+                    activeDevice == null -> colors.primary
+                    online -> colors.tertiary
+                    attention -> colors.error
+                    else -> colors.outline
+                }
+                val sites = model.workspace?.sites.orEmpty()
+                val primarySiteName = sites.firstOrNull()?.name
+                    ?: latestVerified?.siteName?.takeIf { it.isNotBlank() }
+                val latestTime = latestVerified?.updatedAt?.let {
+                    val flags = if (DateUtils.isToday(it)) DateUtils.FORMAT_SHOW_TIME
+                    else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+                    DateUtils.formatDateTime(context, it, flags)
+                }
+                KinCard(
+                    onClick = desktops,
+                    contentPadding = PaddingValues(16.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable(role = Role.Button, onClick = { open(row) })
-                                    .padding(horizontal = 16.dp, vertical = 13.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        row.title.ifBlank { row.siteName },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = colors.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        StatusMark(
-                                            text = status.label,
-                                            positive = status.success,
-                                            error = status.problem,
-                                            warning = status.warning,
-                                            showDot = true,
-                                        )
-                                        if (row.siteName.isNotBlank()) {
-                                            Text(
-                                                row.siteName,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    null,
-                                    Modifier.size(18.dp),
-                                    tint = colors.outline,
+                                Box(Modifier.size(9.dp).background(dotColor, CircleShape))
+                                Text(
+                                    activeDevice?.name ?: wording("未连接桌面端", "No Desktop Paired"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            if (index < rows.lastIndex) KinDivider(insetStart = 16.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = if (online) colors.tertiaryContainer else chipBg,
+                            ) {
+                                Text(
+                                    if (activeDevice == null) wording("去配对", "Pair")
+                                    else wording.presence(model.presence, model.connectionIssue),
+                                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (online) colors.onTertiaryContainer
+                                    else if (attention) colors.error
+                                    else colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (primarySiteName != null || latestTime != null) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    primarySiteName?.let {
+                                        if (sites.size > 1) wording("$it 等 ${sites.size} 个站点", "$it +${sites.size - 1}")
+                                        else it
+                                    } ?: wording("等待首次发布", "Ready to publish"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                if (latestTime != null) {
+                                    Text(
+                                        wording("最近核验 · $latestTime", "Verified · $latestTime"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.tertiary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (rows.isEmpty() && !model.refreshing) item {
+                EmptyPanel(
+                    title = wording("还没有发布任务", "No Publish Tasks"),
+                    body = wording("在电脑或手机上发起的发布任务都会显示在这里。", "Publications from the desktop or phone appear here."),
+                    icon = Icons.AutoMirrored.Filled.List,
+                )
+            } else {
+                // Active / Attention tasks with inline step indicator
+                if (activeRows.isNotEmpty()) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Section(wording("进行中 / 需关注", "ACTIVE & ATTENTION"))
+                        KinCard(contentPadding = PaddingValues(0.dp)) {
+                            activeRows.forEachIndexed { index, row ->
+                                val status = taskResult(row, model, wording)
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button, onClick = { open(row) })
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                row.title.ifBlank { row.siteName },
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontFamily = FontFamily.Serif,
+                                                    fontSize = 17.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                ),
+                                                color = colors.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                StatusMark(
+                                                    text = status.label,
+                                                    positive = status.success,
+                                                    error = status.problem,
+                                                    warning = status.warning,
+                                                    showDot = true,
+                                                )
+                                                if (row.siteName.isNotBlank()) {
+                                                    Text(
+                                                        row.siteName,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colors.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            null,
+                                            Modifier.size(18.dp),
+                                            tint = colors.outline,
+                                        )
+                                    }
+                                    PublishStepRail(
+                                        status = row.task?.status,
+                                        failed = status.problem,
+                                        hostingUnverified = status.warning,
+                                        wording = wording,
+                                    )
+                                }
+                                if (index < activeRows.lastIndex) KinDivider(insetStart = 16.dp)
+                            }
+                        }
+                    }
+                }
+
+                // Completed history collapsed into crisp, calm 1-row entries
+                if (completedRows.isNotEmpty()) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Section(wording("已完成记录", "COMPLETED HISTORY"))
+                        KinCard(contentPadding = PaddingValues(0.dp)) {
+                            completedRows.forEachIndexed { index, row ->
+                                val status = taskResult(row, model, wording)
+                                val timeText = DateUtils.formatDateTime(
+                                    context,
+                                    row.updatedAt,
+                                    if (DateUtils.isToday(row.updatedAt)) DateUtils.FORMAT_SHOW_TIME
+                                    else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH,
+                                )
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button, onClick = { open(row) })
+                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier.size(26.dp).background(colors.tertiaryContainer, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            null,
+                                            Modifier.size(15.dp),
+                                            tint = colors.onTertiaryContainer,
+                                        )
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            row.title.ifBlank { row.siteName },
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = FontFamily.Serif,
+                                                fontSize = 16.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            listOfNotNull(
+                                                row.siteName.takeIf { it.isNotBlank() },
+                                                status.label,
+                                                timeText,
+                                            ).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        null,
+                                        Modifier.size(18.dp),
+                                        tint = colors.outline,
+                                    )
+                                }
+                                if (index < completedRows.lastIndex) KinDivider(insetStart = 54.dp)
+                            }
                         }
                     }
                 }
             }
         }
-    }
     }
 }
 

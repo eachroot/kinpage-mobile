@@ -210,7 +210,7 @@ internal fun WritingHome(
             }
     }
     val heroDisplayCount = if (published) publishedItems.size else drafts.size + visibleDesktopDrafts.size
-    val stats = remember(model.drafts) { computeWritingStats(model.drafts) }
+    val stats = model.writingStats
 
     LaunchedEffect(edgeHint) {
         if (edgeHint != null) {
@@ -219,9 +219,90 @@ internal fun WritingHome(
         }
     }
 
-    PageHeader(wording("写作台", "Writing")) {
-        IconButton(onClick = settings) {
-            Icon(Icons.Outlined.Settings, wording("设置", "Settings"), tint = colors.primary)
+    val dark = isKinPageDark()
+    val chipBg = if (dark) Color(0xff2c2c2e) else Color(0xffe5e5ea).copy(alpha = 0.72f)
+    val todayKicker = remember(wording.chinese) { formatMastheadDate(wording) }
+    val desktopOnline = model.presence == Presence.Online
+    val desktopAttention = model.presence == Presence.Attention
+    val desktopDotColor = when {
+        model.activeDevice == null -> colors.primary
+        desktopOnline -> colors.tertiary
+        desktopAttention -> colors.error
+        else -> colors.outline
+    }
+
+    // Editorial Masthead (visually unified with ReadingHome)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                todayKicker,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.1.sp,
+                color = colors.primary,
+            )
+            Text(
+                wording("写作台", "Writing"),
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 28.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                ),
+                color = colors.onSurface,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Compact live desktop status pill
+            Surface(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = desktops),
+                shape = CircleShape,
+                color = chipBg,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(7.dp).background(desktopDotColor, CircleShape))
+                    Text(
+                        model.activeDevice?.name ?: wording("连接桌面", "Connect"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 108.dp),
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = settings),
+                shape = CircleShape,
+                color = chipBg,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Outlined.Settings,
+                        wording("设置", "Settings"),
+                        Modifier.size(18.dp),
+                        tint = colors.onSurface,
+                    )
+                }
+            }
         }
     }
 
@@ -287,8 +368,8 @@ internal fun WritingHome(
                     ) {
                         SegmentedTabs(
                             items = listOf(
-                                false to wording("草稿", "Drafts"),
                                 true to wording("已发布", "Published"),
+                                false to wording("草稿", "Drafts"),
                             ),
                             selected = published,
                             onSelect = { published = it },
@@ -326,7 +407,6 @@ internal fun WritingHome(
                                 else wording("搜索标题或正文…", "Search drafts…"),
                             )
                         }
-                        DesktopConnectionRow(model, desktops)
                     }
                 }
 
@@ -394,14 +474,19 @@ internal fun WritingHome(
                                                 Text(
                                                     item.title.ifBlank { wording("无标题文章", "Untitled article") },
                                                     Modifier.weight(1f),
-                                                    style = MaterialTheme.typography.titleMedium,
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontFamily = FontFamily.Serif,
+                                                        fontSize = 17.sp,
+                                                        lineHeight = 23.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    ),
                                                     color = colors.onSurface,
-                                                    maxLines = 1,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
                                                     timeLabel,
-                                                    style = MaterialTheme.typography.bodySmall,
+                                                    style = MaterialTheme.typography.labelSmall,
                                                     color = colors.onSurfaceVariant,
                                                 )
                                             }
@@ -411,7 +496,7 @@ internal fun WritingHome(
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                     color = colors.onSurfaceVariant,
-                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                                                 )
                                             }
                                             Row(
@@ -425,19 +510,6 @@ internal fun WritingHome(
                                                     if (item is PublishedFeedItem.DesktopArticleItem) wording("桌面发布", "Desktop")
                                                     else wording("手机发布", "Phone"),
                                                 )
-                                                if (item is PublishedFeedItem.DesktopArticleItem && item.article.articleUrl != null) {
-                                                    val url = item.article.articleUrl
-                                                    Text(
-                                                        wording("打开原文 ›", "Open ›"),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = colors.primary,
-                                                        modifier = Modifier
-                                                            .clip(CircleShape)
-                                                            .clickable(role = Role.Button) { context.openPage(url) }
-                                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    )
-                                                }
                                             }
                                         }
                                         Icon(
@@ -479,7 +551,7 @@ internal fun WritingHome(
                                     val dateFlags = if (DateUtils.isToday(draft.updatedAt)) DateUtils.FORMAT_SHOW_TIME
                                         else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
                                     val timeLabel = DateUtils.formatDateTime(context, draft.updatedAt, dateFlags)
-                                    val charCount = maxOf(draft.charCount, draft.content.trim().length)
+                                    val charCount = draft.charCount
                                     val hasPhoto = draft.hasPhoto || draft.photo != null
                                     val canSwipeDelete = !draft.locked &&
                                         model.task(draft.id)?.let { it.task != null || it.local?.blocked != null } != false
@@ -807,10 +879,9 @@ private fun SwipeableHeroCard(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                // Keep the white date and quote legible over the lightest watercolor.
-                                Color.Black.copy(alpha = 0.64f),
-                                Color.Black.copy(alpha = 0.58f),
-                                Color.Black.copy(alpha = 0.62f),
+                                Color.Black.copy(alpha = 0.28f),
+                                Color.Black.copy(alpha = 0.12f),
+                                Color.Black.copy(alpha = 0.66f),
                             ),
                         ),
                     ),
@@ -924,80 +995,65 @@ private fun HeroOverviewSlide(
     onOpenBadges: () -> Unit,
 ) {
     val wording = language()
-    val unlockedBadges = remember(stats.badges) { stats.badges.filter { it.unlocked }.take(3) }
-    val pillInteraction = remember { MutableInteractionSource() }
     val calendarLabel = daily?.calendarText?.takeIf { it.isNotBlank() }
         ?: wording("今日写作状态", "TODAY'S STUDIO")
     val dailyQuote = daily?.quote?.takeIf { it.isNotBlank() }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            calendarLabel,
-            style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.88f),
-            letterSpacing = 0.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        // #2 LINKED HEADLINE — masked clip-slot vertical rolling typography (0.7s)
-        Box(Modifier.fillMaxWidth().clipToBounds()) {
-            AnimatedContent(
-                targetState = Pair(published, draftsCount),
-                transitionSpec = {
-                    (slideInVertically(tween(700, easing = SheetEase)) { it } + fadeIn(tween(420))) togetherWith
-                        (slideOutVertically(tween(580, easing = SheetEase)) { -it } + fadeOut(tween(280)))
-                },
-                label = "linked headline",
-            ) { (isPub, count) ->
-                Text(
-                    wording(
-                        if (isPub) "已发布 $count 篇作品" else "手头有 $count 篇草稿",
-                        englishWritingHeadline(isPub, count),
-                    ),
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 27.sp),
-                    color = Color.White,
-                )
-            }
-        }
         if (dailyQuote != null) {
+            // Let the daily illustration breathe; keep only quiet date + editorial quote at bottom
+            Spacer(Modifier.height(34.dp))
+            Text(
+                calendarLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.84f),
+                letterSpacing = 0.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 dailyQuote,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.92f),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 17.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        Row(
-            Modifier
-                .pressScale(pillInteraction)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.22f))
-                .clickable(
-                    interactionSource = pillInteraction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onOpenBadges,
-                )
-                .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (unlockedBadges.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                    unlockedBadges.forEach { badge ->
-                        BadgeMedalGraphic(badge.id, unlocked = true, size = 24.dp)
-                    }
+        } else {
+            Text(
+                calendarLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.88f),
+                letterSpacing = 0.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(Modifier.fillMaxWidth().clipToBounds()) {
+                AnimatedContent(
+                    targetState = Pair(published, draftsCount),
+                    transitionSpec = {
+                        (slideInVertically(tween(700, easing = SheetEase)) { it } + fadeIn(tween(420))) togetherWith
+                            (slideOutVertically(tween(580, easing = SheetEase)) { -it } + fadeOut(tween(280)))
+                    },
+                    label = "linked headline",
+                ) { (isPub, count) ->
+                    Text(
+                        wording(
+                            if (isPub) "已发布 $count 篇作品" else "手头有 $count 篇草稿",
+                            englishWritingHeadline(isPub, count),
+                        ),
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 26.sp,
+                        ),
+                        color = Color.White,
+                    )
                 }
             }
-            Text(
-                wording(
-                    "已解锁 ${stats.unlockedCount}/${stats.badges.size} 枚徽章 · 查看 ›",
-                    "${stats.unlockedCount}/${stats.badges.size} badges · View ›",
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White,
-            )
         }
     }
 }
@@ -1016,7 +1072,8 @@ private fun HeroCalendarSlide(stats: WritingStats, daily: DailyDesk?, onFillGap:
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                daily?.calendarText?.takeIf { it.isNotBlank() } ?: wording("近 5 周写作日历", "5-Week Writing Calendar"),
+                daily?.takeIf { it.date == stats.today.toString() }?.calendarText?.takeIf { it.isNotBlank() }
+                    ?: wording("近 5 周写作日历", "5-Week Writing Calendar"),
                 style = MaterialTheme.typography.titleSmall,
                 color = Color.White,
                 maxLines = 1,
@@ -1246,7 +1303,7 @@ private fun StatColumn(value: String, label: String, accent: Color, modifier: Mo
     }
 }
 
-private fun formatCompactNumber(value: Int): String = when {
+private fun formatCompactNumber(value: Long): String = when {
     value >= 10_000 -> String.format(java.util.Locale.ROOT, "%.1fw", value / 10_000f)
     value >= 1_000 -> String.format(java.util.Locale.ROOT, "%.1fk", value / 1_000f)
     else -> value.toString()
@@ -1391,8 +1448,8 @@ private fun BadgeTile(badge: WritingBadge, modifier: Modifier = Modifier) {
             ) {
                 BadgeMedalGraphic(badge.id, badge.unlocked, size = 40.dp)
                 Text(
-                    if (badge.unlocked) wording("已解锁", "Unlocked")
-                    else if (wording.chinese) badge.progressTextZh else badge.progressTextEn,
+                    (if (badge.unlocked) "Lv.${badge.tier} · " else "") +
+                        wording(badge.progressTextZh, badge.progressTextEn),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (badge.unlocked) accent else colors.onSurfaceVariant,
@@ -1636,12 +1693,8 @@ internal fun ColumnScope.DraftScreen(
 
         if (draft == null) return@Column
         val editable = !draft.locked && !model.confirming
-        val dateStamp = remember(draft.updatedAt) {
-            DateUtils.formatDateTime(
-                context,
-                draft.updatedAt,
-                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_YEAR,
-            ).uppercase()
+        val dateStamp = remember(draft.updatedAt, wording.chinese) {
+            formatEditorialDate(wording, draft.updatedAt)
         }
         val siteLabel = draft.siteName ?: model.activeDevice?.name ?: wording("本地草稿", "LOCAL DRAFT")
 
