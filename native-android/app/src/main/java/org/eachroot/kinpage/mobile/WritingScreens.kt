@@ -68,11 +68,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Edit
@@ -125,6 +127,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -146,6 +149,7 @@ private val SheetEase = CubicBezierEasing(0.32f, 0.86f, 0.28f, 1f)
 internal fun WritingHome(
     model: WorkspaceModel,
     edit: (String) -> Unit,
+    openArticle: (DesktopArticle) -> Unit,
     desktops: () -> Unit,
     settings: () -> Unit,
     sheetOpen: Boolean,
@@ -154,7 +158,7 @@ internal fun WritingHome(
     val wording = language()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    var published by rememberSaveable { mutableStateOf(false) }
+    var published by rememberSaveable { mutableStateOf(true) }
     var selectedSite by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var deletingDraft by remember { mutableStateOf<Draft?>(null) }
@@ -374,9 +378,7 @@ internal fun WritingHome(
                                             .clickable(role = Role.Button) {
                                                 when (item) {
                                                     is PublishedFeedItem.PhoneDraft -> edit(item.draft.id)
-                                                    is PublishedFeedItem.DesktopArticleItem -> {
-                                                        item.article.articleUrl?.let(context::openPage)
-                                                    }
+                                                    is PublishedFeedItem.DesktopArticleItem -> openArticle(item.article)
                                                 }
                                             }
                                             .padding(horizontal = 16.dp, vertical = 13.dp),
@@ -1487,6 +1489,7 @@ internal fun ColumnScope.DraftScreen(
     val wording = language()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val dark = isKinPageDark()
     val focus = LocalFocusManager.current
     val bodyFocus = remember(id) { FocusRequester() }
     val draft = model.draft?.takeIf { it.id == id }
@@ -1495,45 +1498,112 @@ internal fun ColumnScope.DraftScreen(
     val history = remember(id) { TextHistory(draft?.content.orEmpty()) }
     var historyTick by remember(id) { mutableIntStateOf(0) }
     var preview by rememberSaveable(id) { mutableStateOf(false) }
+    var showFormatBar by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    // Crisp neutral KinPage palette (pure white light / true black dark)
+    val canvasBg = if (dark) Color(0xff000000) else Color(0xffffffff)
+    val inkPrimary = colors.onSurface
+    val inkBody = colors.onSurface.copy(alpha = 0.88f)
+    val inkMuted = colors.onSurfaceVariant
+    val softCircleBg = if (dark) Color(0xff2c2c2e) else Color(0xfff2f2f7)
+    val dockCapsuleBg = if (dark) Color(0xff1c1c1e).copy(alpha = 0.95f) else Color(0xfff2f2f7).copy(alpha = 0.96f)
+    val dockCapsuleBorder = colors.outlineVariant
+    val dockToolBg = if (dark) Color(0xff2c2c2e) else Color(0xffffffff)
+    val ctaBg = if (dark) Color(0xffffffff) else Color(0xff111315)
+    val ctaContent = if (dark) Color(0xff111315) else Color(0xffffffff)
+
+    val charCount = draft?.content?.trim()?.length ?: 0
+    val statusDotColor = when {
+        draft == null -> Color.Transparent
+        model.draftSaveFailed -> colors.error
+        model.savingDraft -> colors.secondary
+        else -> colors.tertiary
+    }
     val saveStatus = when {
-        draft == null || draft.locked -> null
+        draft == null -> null
+        draft.locked -> draft.siteName ?: wording("已发布", "Published")
         model.savingDraft -> wording("正在保存…", "Saving…")
         model.draftSaveFailed -> wording("保存失败", "Save failed")
-        else -> wording("已保存到本机", "Saved on device")
+        else -> wording("已保存 · $charCount 字", "Saved · $charCount")
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) model.pickPhoto(id, uri)
     }
 
-    PageHeader(
-        if (draft?.publishedAt != null) wording("文章", "Article") else wording("草稿", "Draft"),
-        back,
-        subtitle = saveStatus,
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(canvasBg),
     ) {
-        if (draft != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!draft.locked) {
-                    TextButton(
-                        onClick = {
-                            focus.clearFocus()
-                            preview = !preview
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        // Minimal floating top bar: circular back (<), subtle status pill, circular menu (≡)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = back),
+                shape = CircleShape,
+                color = softCircleBg,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        wording("返回", "Back"),
+                        Modifier.size(22.dp),
+                        tint = inkPrimary,
+                    )
+                }
+            }
+
+            if (saveStatus != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = softCircleBg,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Box(Modifier.size(6.dp).background(statusDotColor, CircleShape))
                         Text(
-                            if (preview) wording("编辑", "Edit") else wording("预览", "Preview"),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.primary,
+                            saveStatus,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (model.draftSaveFailed) colors.error else inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
+            }
+
+            if (draft != null) {
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Default.MoreVert, wording("更多", "More"), tint = colors.primary)
+                    Surface(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = { menu = true }),
+                        shape = CircleShape,
+                        color = softCircleBg,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.Menu,
+                                wording("更多", "More"),
+                                Modifier.size(19.dp),
+                                tint = inkPrimary,
+                            )
+                        }
                     }
                     DropdownMenu(
                         expanded = menu,
@@ -1559,59 +1629,168 @@ internal fun ColumnScope.DraftScreen(
                         }
                     }
                 }
+            } else {
+                Spacer(Modifier.size(42.dp))
             }
         }
-    }
-    if (draft == null) return
-    val editable = !draft.locked && !model.confirming
-    val charCount = draft.content.trim().length
 
-    PaperPage(Modifier.weight(1f), spacing = 14.dp, topSpace = 14.dp, bottomSpace = 20.dp) {
-        if (draft.locked) {
-            StatusMark(
-                draft.siteName ?: wording("等待桌面", "Waiting for desktop"),
-                positive = draft.publishedAt != null,
-                showDot = true,
-            )
+        if (draft == null) return@Column
+        val editable = !draft.locked && !model.confirming
+        val dateStamp = remember(draft.updatedAt) {
+            DateUtils.formatDateTime(
+                context,
+                draft.updatedAt,
+                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_YEAR,
+            ).uppercase()
         }
-        if (model.draftSaveFailed) {
-            KinCard(
-                containerColor = colors.errorContainer,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        val siteLabel = draft.siteName ?: model.activeDevice?.name ?: wording("本地草稿", "LOCAL DRAFT")
+
+        // Full-bleed open editorial canvas
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+        ) {
+            Spacer(Modifier.height(8.dp))
+
+            // Editorial date + site eyebrow
+            Row(
+                Modifier.padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        wording("保存到本机失败", "Local save failed"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onErrorContainer,
+                Text(
+                    dateStamp,
+                    style = MaterialTheme.typography.labelSmall,
+                    letterSpacing = 0.8.sp,
+                    color = inkMuted,
+                )
+                Text("·", style = MaterialTheme.typography.labelSmall, color = inkMuted)
+                Text(
+                    if (draft.locked) siteLabel else wording("$siteLabel 草稿", "$siteLabel DRAFT"),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (draft.locked) {
+                Box(Modifier.padding(bottom = 12.dp)) {
+                    StatusMark(
+                        draft.siteName ?: wording("等待桌面", "Waiting for desktop"),
+                        positive = draft.publishedAt != null,
+                        showDot = true,
                     )
-                    TextButton(onClick = { model.changeDraft(id, draft.title, draft.content) }) {
-                        Text(wording("重试", "Retry"), color = colors.onErrorContainer, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (model.draftSaveFailed) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.errorContainer,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            wording("保存到本机失败", "Local save failed"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onErrorContainer,
+                        )
+                        TextButton(onClick = { model.changeDraft(id, draft.title, draft.content) }) {
+                            Text(wording("重试", "Retry"), color = colors.onErrorContainer, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
-        }
 
-        KinCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp)) {
             if (editable && !preview) {
                 DraftField(
                     label = wording("文章标题", "Article title"),
-                    placeholder = wording("标题", "Title"),
+                    placeholder = wording("写一个标题…", "Title"),
                     value = titleInput.withDraftText(draft.title),
                     onChange = {
                         titleInput = it
                         if (it.text != draft.title) model.changeDraft(id, title = it.text)
                     },
+                    textColor = inkPrimary,
+                    placeholderColor = inkMuted.copy(alpha = 0.48f),
+                    cursorColor = colors.primary,
                     onNext = { bodyFocus.requestFocus() },
                 )
-                KinDivider(Modifier.padding(vertical = 10.dp))
+
+                // Inline cover photo preview directly on the editorial canvas
+                if (draft.photo != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(148.dp)
+                            .clip(RoundedCornerShape(18.dp)),
+                    ) {
+                        DraftPhoto(draft.photo, Modifier.fillMaxSize())
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)),
+                                    ),
+                                ),
+                        )
+                        Row(
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.45f),
+                            ) {
+                                Text(
+                                    wording("配图 · 将随正文一同发布", "Photo · Included when publishing"),
+                                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                )
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = !model.loadingPhoto, role = Role.Button) {
+                                        model.pickPhoto(id, null)
+                                    },
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.50f),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        wording("移除照片", "Remove photo"),
+                                        Modifier.size(15.dp),
+                                        tint = Color.White,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
                 DraftField(
                     label = wording("正文（Markdown）", "Body Markdown"),
-                    placeholder = wording("开始写作（支持 Markdown）…", "Start writing (Markdown supported)…"),
+                    placeholder = wording("点此继续写作…", "Tap here to continue"),
                     value = bodyInput.withDraftText(draft.content),
                     onChange = {
                         bodyInput = it
@@ -1621,48 +1800,76 @@ internal fun ColumnScope.DraftScreen(
                             model.changeDraft(id, content = it.text)
                         }
                     },
+                    textColor = inkBody,
+                    placeholderColor = inkMuted.copy(alpha = 0.58f),
+                    cursorColor = colors.primary,
                     modifier = Modifier.focusRequester(bodyFocus),
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(16.dp))
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().padding(bottom = 24.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Markdown", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    Text(
+                        "Markdown",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = inkMuted.copy(alpha = 0.7f),
+                    )
                     Text(
                         wording("$charCount 字", if (charCount == 1) "1 char" else "$charCount chars"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
+                        color = inkMuted.copy(alpha = 0.7f),
                     )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier.padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
                     Text(
                         draft.title.ifBlank { wording("无标题草稿", "Untitled draft") },
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = colors.onSurface,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 28.sp,
+                            lineHeight = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp,
+                        ),
+                        color = inkPrimary,
                     )
-                    KinDivider()
-                    if (draft.content.isBlank()) Muted(wording("暂无正文", "No body yet"))
-                    else ArticleText(draft.content, true)
                     draft.photo?.let {
-                        DraftPhoto(it, Modifier.fillMaxWidth().heightIn(max = 320.dp))
+                        DraftPhoto(it, Modifier.fillMaxWidth().heightIn(max = 260.dp))
+                    }
+                    if (draft.content.isBlank()) {
+                        Text(
+                            wording("暂无正文", "No body yet"),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = inkMuted,
+                        )
+                    } else {
+                        ArticleText(draft.content, true)
                     }
                 }
             }
         }
-    }
 
-    if (!draft.locked) {
-        BottomActions {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (editable && !preview) {
-                    // Markdown quick-format toolbar + Undo / Redo
+        // Bottom floating pill dock area
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (!draft.locked) {
+                AnimatedVisibility(visible = showFormatBar && editable && !preview) {
                     key(historyTick) {
                         MarkdownFormatToolbar(
                             canUndo = history.canUndo,
                             canRedo = history.canRedo,
+                            chipBg = dockToolBg,
+                            chipText = inkPrimary,
+                            dividerColor = inkMuted.copy(alpha = 0.25f),
                             onUndo = {
                                 history.undo()?.let { restored ->
                                     bodyInput = TextFieldValue(restored, androidx.compose.ui.text.TextRange(restored.length))
@@ -1691,69 +1898,192 @@ internal fun ColumnScope.DraftScreen(
                         )
                     }
                 }
-                if (editable && !preview && !imeVisible && draft.photo != null) {
-                    DraftAttachment(draft.photo, !model.loadingPhoto) { model.pickPhoto(id, null) }
+                if (model.loadingPhoto) {
+                    LinearProgressIndicator(
+                        Modifier.fillMaxWidth().clip(CircleShape),
+                        color = colors.primary,
+                        trackColor = dockCapsuleBg,
+                    )
                 }
-                if (model.loadingPhoto) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+
+                val canPublish = draft.title.isNotBlank() && draft.content.isNotBlank() &&
+                    !model.loadingPhoto && !model.draftSaveFailed && editable
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(10.dp, CircleShape, clip = false),
+                    shape = CircleShape,
+                    color = dockCapsuleBg,
+                    border = BorderStroke(0.5.dp, dockCapsuleBorder),
                 ) {
-                    if (editable && !preview) {
-                        TextButton(
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // 1. Photo picker
+                        JournalDockIconButton(
+                            bg = if (draft.photo != null) ctaBg.copy(alpha = 0.14f) else dockToolBg,
+                            enabled = editable && !model.loadingPhoto,
+                            contentDescription = if (draft.photo == null) wording("添加配图", "Add Photo")
+                            else wording("更换配图", "Replace Photo"),
                             onClick = {
                                 focus.clearFocus()
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
-                            enabled = !model.loadingPhoto,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         ) {
-                            if (draft.photo == null) {
-                                Icon(Icons.Default.Add, null, Modifier.size(18.dp).padding(end = 3.dp))
+                            Box(contentAlignment = Alignment.Center) {
+                                CameraGlyph(tint = inkPrimary)
+                                if (draft.photo != null) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 5.dp, y = (-4).dp)
+                                            .size(6.dp)
+                                            .background(colors.primary, CircleShape),
+                                    )
+                                }
                             }
-                            Text(
-                                if (draft.photo == null) wording("添加配图", "Add Photo")
-                                else wording("更换配图", "Replace Photo"),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
+                        }
+
+                        // 2. Markdown format toolbar toggle
+                        JournalDockIconButton(
+                            bg = if (showFormatBar && !preview) ctaBg else dockToolBg,
+                            enabled = editable && !preview,
+                            contentDescription = wording("格式工具栏", "Format toolbar"),
+                            onClick = { showFormatBar = !showFormatBar },
+                        ) {
+                            Icon(
+                                Icons.Outlined.Edit,
+                                null,
+                                Modifier.size(20.dp),
+                                tint = if (showFormatBar && !preview) ctaContent else inkPrimary,
                             )
                         }
-                    }
-                    Button(
-                        onClick = {
-                            focus.clearFocus()
-                            publish()
-                        },
-                        modifier = if (preview) Modifier.fillMaxWidth().heightIn(min = 48.dp) else Modifier.heightIn(min = 44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
-                        enabled = draft.title.isNotBlank() && draft.content.isNotBlank() &&
-                            !model.loadingPhoto && !model.draftSaveFailed && editable,
-                    ) {
-                        Text(wording("发布", "Publish"), style = MaterialTheme.typography.labelLarge)
+
+                        // 3. Preview / Edit toggle
+                        JournalDockIconButton(
+                            bg = if (preview) ctaBg else dockToolBg,
+                            enabled = editable,
+                            contentDescription = if (preview) wording("返回编辑", "Back to edit")
+                            else wording("预览", "Preview"),
+                            onClick = {
+                                focus.clearFocus()
+                                preview = !preview
+                            },
+                        ) {
+                            EyeGlyph(tint = if (preview) ctaContent else inkPrimary)
+                        }
+
+                        // 4. Quick bullet list insert
+                        JournalDockIconButton(
+                            bg = dockToolBg,
+                            enabled = editable && !preview,
+                            contentDescription = wording("插入列表", "Insert list"),
+                            onClick = {
+                                val current = bodyInput.withDraftText(draft.content)
+                                val next = applyMarkdownTool(current, MarkdownTool.Bullet)
+                                bodyInput = next
+                                if (next.text != draft.content) {
+                                    history.record(next.text)
+                                    historyTick++
+                                    model.changeDraft(id, content = next.text)
+                                }
+                                bodyFocus.requestFocus()
+                            },
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.List,
+                                null,
+                                Modifier.size(20.dp),
+                                tint = inkPrimary,
+                            )
+                        }
+
+                        // 5. High-contrast dark primary CTA (Publish)
+                        Surface(
+                            modifier = Modifier
+                                .height(46.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    enabled = canPublish,
+                                    role = Role.Button,
+                                    onClick = {
+                                        focus.clearFocus()
+                                        publish()
+                                    },
+                                ),
+                            shape = CircleShape,
+                            color = if (canPublish) ctaBg else ctaBg.copy(alpha = 0.24f),
+                        ) {
+                            Box(
+                                Modifier.padding(horizontal = 20.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    wording("发布", "Publish"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (canPublish) ctaContent else ctaContent.copy(alpha = 0.65f),
+                                )
+                            }
+                        }
                     }
                 }
-            }
-        }
-    } else {
-        BottomActions {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (model.task(id) != null) {
-                    FilledTonalButton(
-                        onClick = task,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Text(wording("查看发布任务", "View Task"))
-                    }
-                }
-                Button(
-                    onClick = { model.createDraft(draft, edit) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
+            } else {
+                // Locked / published article floating pill bar
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    color = dockCapsuleBg,
+                    border = BorderStroke(0.5.dp, dockCapsuleBorder),
                 ) {
-                    Text(wording("基于此文修订", "Revise Copy"))
+                    Row(
+                        Modifier.fillMaxWidth().padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (model.task(id) != null) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button, onClick = task),
+                                shape = CircleShape,
+                                color = dockToolBg,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        wording("查看发布任务", "View Task"),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = inkPrimary,
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = { model.createDraft(draft, edit) }),
+                            shape = CircleShape,
+                            color = ctaBg,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    wording("基于此文修订", "Revise Copy"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ctaContent,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1771,15 +2101,110 @@ internal fun ColumnScope.DraftScreen(
 }
 
 @Composable
+private fun JournalDockIconButton(
+    bg: Color,
+    enabled: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .size(46.dp)
+            .clip(CircleShape)
+            .semantics { this.contentDescription = contentDescription }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        shape = CircleShape,
+        color = if (enabled) bg else bg.copy(alpha = 0.45f),
+    ) {
+        Box(
+            Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.4f },
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun CameraGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(20.dp)) {
+        val stroke = Stroke(width = 1.7.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        val w = size.width
+        val h = size.height
+        // Camera body
+        drawRoundRect(
+            color = tint,
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.10f, h * 0.28f),
+            size = androidx.compose.ui.geometry.Size(w * 0.80f, h * 0.56f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+            style = stroke,
+        )
+        // Top viewfinder bump
+        drawLine(
+            color = tint,
+            start = androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.28f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.40f, h * 0.16f),
+            strokeWidth = 1.7.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = androidx.compose.ui.geometry.Offset(w * 0.40f, h * 0.16f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.60f, h * 0.16f),
+            strokeWidth = 1.7.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = androidx.compose.ui.geometry.Offset(w * 0.60f, h * 0.16f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.66f, h * 0.28f),
+            strokeWidth = 1.7.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+        // Center lens
+        drawCircle(
+            color = tint,
+            radius = w * 0.15f,
+            center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.56f),
+            style = stroke,
+        )
+    }
+}
+
+@Composable
+private fun EyeGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(20.dp)) {
+        val stroke = Stroke(width = 1.7.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        val w = size.width
+        val h = size.height
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.08f, h * 0.50f)
+            quadraticTo(w * 0.50f, h * 0.14f, w * 0.92f, h * 0.50f)
+            quadraticTo(w * 0.50f, h * 0.86f, w * 0.08f, h * 0.50f)
+        }
+        drawPath(path, color = tint, style = stroke)
+        drawCircle(
+            color = tint,
+            radius = w * 0.13f,
+            center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.50f),
+            style = stroke,
+        )
+    }
+}
+
+@Composable
 private fun MarkdownFormatToolbar(
     canUndo: Boolean,
     canRedo: Boolean,
+    chipBg: Color,
+    chipText: Color,
+    dividerColor: Color,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onTool: (MarkdownTool) -> Unit,
 ) {
     val wording = language()
-    val colors = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
@@ -1787,41 +2212,42 @@ private fun MarkdownFormatToolbar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FormatChip("↶", enabled = canUndo, onClick = onUndo)
-        FormatChip("↷", enabled = canRedo, onClick = onRedo)
-        Box(Modifier.width(1.dp).height(18.dp).background(colors.outlineVariant))
-        FormatChip("H2", onClick = { onTool(MarkdownTool.Heading) })
-        FormatChip("B", bold = true, onClick = { onTool(MarkdownTool.Bold) })
-        FormatChip("I", onClick = { onTool(MarkdownTool.Italic) })
-        FormatChip(wording("引用", "Quote"), onClick = { onTool(MarkdownTool.Quote) })
-        FormatChip(wording("列表", "List"), onClick = { onTool(MarkdownTool.Bullet) })
-        FormatChip("</>", onClick = { onTool(MarkdownTool.Code) })
-        FormatChip(wording("链接", "Link"), onClick = { onTool(MarkdownTool.Link) })
+        FormatChip("↶", chipBg, chipText, enabled = canUndo, onClick = onUndo)
+        FormatChip("↷", chipBg, chipText, enabled = canRedo, onClick = onRedo)
+        Box(Modifier.width(1.dp).height(18.dp).background(dividerColor))
+        FormatChip("H2", chipBg, chipText, onClick = { onTool(MarkdownTool.Heading) })
+        FormatChip("B", chipBg, chipText, bold = true, onClick = { onTool(MarkdownTool.Bold) })
+        FormatChip("I", chipBg, chipText, onClick = { onTool(MarkdownTool.Italic) })
+        FormatChip(wording("引用", "Quote"), chipBg, chipText, onClick = { onTool(MarkdownTool.Quote) })
+        FormatChip(wording("列表", "List"), chipBg, chipText, onClick = { onTool(MarkdownTool.Bullet) })
+        FormatChip("</>", chipBg, chipText, onClick = { onTool(MarkdownTool.Code) })
+        FormatChip(wording("链接", "Link"), chipBg, chipText, onClick = { onTool(MarkdownTool.Link) })
     }
 }
 
 @Composable
 private fun FormatChip(
     label: String,
+    chipBg: Color,
+    chipText: Color,
     enabled: Boolean = true,
     bold: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier
             .heightIn(min = 34.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = if (enabled) colors.surfaceContainer else colors.surfaceContainer.copy(alpha = 0.45f),
+        shape = CircleShape,
+        color = if (enabled) chipBg else chipBg.copy(alpha = 0.4f),
     ) {
-        Box(Modifier.padding(horizontal = 11.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (enabled) colors.onSurface else colors.outline.copy(alpha = 0.5f),
+                color = if (enabled) chipText else chipText.copy(alpha = 0.35f),
             )
         }
     }
@@ -1836,35 +2262,50 @@ private fun DraftField(
     placeholder: String,
     value: TextFieldValue,
     onChange: (TextFieldValue) -> Unit,
+    textColor: Color,
+    placeholderColor: Color,
+    cursorColor: Color,
     modifier: Modifier = Modifier,
     onNext: (() -> Unit)? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
     val isTitle = onNext != null
     val style = if (isTitle) {
-        MaterialTheme.typography.headlineMedium
-    } else MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)
+        MaterialTheme.typography.headlineMedium.copy(
+            fontFamily = FontFamily.Serif,
+            fontSize = 28.sp,
+            lineHeight = 36.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.4).sp,
+        )
+    } else {
+        MaterialTheme.typography.bodyLarge.copy(
+            fontSize = 16.5.sp,
+            lineHeight = 27.5.sp,
+            letterSpacing = 0.1.sp,
+        )
+    }
     BasicTextField(
         value = value,
         onValueChange = onChange,
         modifier = modifier.fillMaxWidth().semantics { contentDescription = label },
-        textStyle = style.copy(color = colors.onSurface),
-        singleLine = isTitle,
-        minLines = if (isTitle) 1 else 10,
-        cursorBrush = SolidColor(colors.primary),
+        textStyle = style.copy(color = textColor),
+        singleLine = false,
+        minLines = if (isTitle) 1 else 12,
+        maxLines = if (isTitle) 4 else Int.MAX_VALUE,
+        cursorBrush = SolidColor(cursorColor),
         keyboardOptions = KeyboardOptions(imeAction = if (isTitle) ImeAction.Next else ImeAction.Default),
         keyboardActions = if (onNext == null) KeyboardActions.Default else KeyboardActions(onNext = { onNext() }),
         decorationBox = { field ->
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(vertical = 2.dp),
-                contentAlignment = if (isTitle) Alignment.CenterStart else Alignment.TopStart,
+                Modifier.fillMaxWidth().heightIn(min = if (isTitle) 44.dp else 220.dp),
+                contentAlignment = Alignment.TopStart,
             ) {
                 if (value.text.isEmpty()) {
                     Text(
                         placeholder,
                         Modifier.clearAndSetSemantics {},
                         style = style,
-                        color = colors.outline,
+                        color = placeholderColor,
                     )
                 }
                 field()
@@ -1874,26 +2315,32 @@ private fun DraftField(
 }
 
 @Composable
-private fun DraftAttachment(encoded: String, enabled: Boolean, remove: () -> Unit) {
+private fun DraftAttachment(
+    encoded: String,
+    enabled: Boolean,
+    containerColor: Color,
+    titleColor: Color,
+    subtitleColor: Color,
+    remove: () -> Unit,
+) {
     val wording = language()
-    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(11.dp),
-        color = colors.background,
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             DraftPhoto(encoded, Modifier.size(38.dp), thumbnail = true)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(wording("草稿配图", "Draft Photo"), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
-                Text(wording("将随正文一同发布", "Included when publishing"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(wording("草稿配图", "Draft Photo"), style = MaterialTheme.typography.titleSmall, color = titleColor)
+                Text(wording("将随正文一同发布", "Included when publishing"), style = MaterialTheme.typography.bodySmall, color = subtitleColor)
             }
             IconButton(onClick = remove, enabled = enabled) {
-                Icon(Icons.Default.Close, wording("移除照片", "Remove photo"), tint = colors.onSurfaceVariant)
+                Icon(Icons.Default.Close, wording("移除照片", "Remove photo"), tint = subtitleColor)
             }
         }
     }

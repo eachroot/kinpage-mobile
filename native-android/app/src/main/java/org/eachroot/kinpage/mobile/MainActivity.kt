@@ -289,7 +289,7 @@ private fun WorkspaceDock(
 }
 
 private enum class Page {
-    Home, Settings, Desktops, Pair, Direct, Editor, Target, Tasks, Publication, Task, Subscriptions, AddFeed, Entry
+    Home, Settings, Desktops, Pair, Direct, Editor, DesktopArticle, Target, Tasks, Publication, Task, Subscriptions, AddFeed, Entry
 }
 
 private data class Destination(
@@ -468,9 +468,20 @@ private fun KinPageWorkspace(
 
     val showDock = destination.page == Page.Home && !sheetOpen
     val dockEase = CubicBezierEasing(0.32f, 0.86f, 0.28f, 1f)
+    val dark = isKinPageDark()
+    val editorialPaper = if (dark) Color(0xff000000) else Color(0xffffffff)
+    val useEditorialPaper = destination.page == Page.Editor ||
+        destination.page == Page.Entry ||
+        destination.page == Page.DesktopArticle ||
+        (destination.page == Page.Home && tab == HomeTab.Reading)
+    val scaffoldBg by animateColorAsState(
+        targetValue = if (useEditorialPaper) editorialPaper else MaterialTheme.colorScheme.background,
+        animationSpec = tween(220),
+        label = "scaffold background",
+    )
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = scaffoldBg,
         snackbarHost = {
             SnackbarHost(
                 messages,
@@ -529,6 +540,7 @@ private fun KinPageWorkspace(
                                     HomeTab.Writing -> WritingHome(
                                         model = model,
                                         edit = { open(Page.Editor, it) },
+                                        openArticle = { open(Page.DesktopArticle, it.articleId) },
                                         desktops = { open(Page.Desktops) },
                                         settings = { open(Page.Settings) },
                                         sheetOpen = sheetOpen,
@@ -567,6 +579,9 @@ private fun KinPageWorkspace(
                                     DraftScreen(model, id, goBack, {
                                         if (model.activeDevice == null) open(Page.Desktops) else open(Page.Target, id)
                                     }, { open(Page.Publication, id) }, { open(Page.Editor, it) })
+                                }
+                                Page.DesktopArticle -> change.draftId?.let { id ->
+                                    DesktopArticleScreen(model, id, goBack)
                                 }
                                 Page.Target -> change.draftId?.let { id ->
                                     TargetScreen(model, id, goBack, { open(Page.Desktops) }) {

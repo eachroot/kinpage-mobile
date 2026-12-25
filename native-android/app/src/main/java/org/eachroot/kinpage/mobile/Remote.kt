@@ -192,6 +192,7 @@ internal data class DesktopArticle(
     val updatedAt: Long,
     val publishedAt: Long?,
     val articleUrl: String?,
+    val content: String? = null,
 )
 
 internal enum class TaskStatus {
@@ -285,7 +286,8 @@ internal fun parseArticles(json: JSONObject): List<DesktopArticle> {
         val updatedAt = item.wholeNumber("updatedAt") ?: return@mapNotNull null
         val publishedAt = item.wholeNumber("publishedAt")
         val articleUrl = item.string("articleUrl")?.let(::httpsUri)?.toASCIIString()
-        DesktopArticle(articleId, siteId, siteName, title, preview, status, updatedAt, publishedAt, articleUrl)
+        val content = item.string("content")?.takeIf { it.isNotBlank() }
+        DesktopArticle(articleId, siteId, siteName, title, preview, status, updatedAt, publishedAt, articleUrl, content)
     }
 }
 

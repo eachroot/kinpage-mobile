@@ -63,7 +63,7 @@ internal data class SavedEntry(
 
 internal enum class ReadingFilter { All, Unread, Starred }
 
-internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage.db", null, 2) {
+internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage.db", null, 3) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -107,7 +107,7 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
                 PRIMARY KEY (identity, desktopId, taskId)
             )
         """.trimIndent())
-        onUpgrade(db, 1, 2)
+        onUpgrade(db, 1, 3)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -120,6 +120,9 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
                     PRIMARY KEY (identity, desktopId, siteId, articleId)
                 )
             """.trimIndent())
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE cached_articles ADD COLUMN content TEXT")
         }
     }
 
@@ -291,6 +294,7 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
                         "updatedAt" to article.updatedAt,
                         "publishedAt" to article.publishedAt,
                         "articleUrl" to article.articleUrl,
+                        "content" to article.content,
                     ),
                     SQLiteDatabase.CONFLICT_REPLACE,
                 )
@@ -312,6 +316,7 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
         DesktopArticle(
             str("articleId"), str("siteId"), str("siteName"), str("title"), str("preview"),
             status, long("updatedAt"), nullableLong("publishedAt"), nullable("articleUrl"),
+            nullable("content"),
         )
     }
 
