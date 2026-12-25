@@ -333,6 +333,7 @@ internal object AndroidHttps : HttpsTransport {
     override fun send(url: String, headers: Map<String, String>, body: String?, maxBytes: Int): HttpReply {
         val target = httpsUri(url) ?: throw KinPageError(Issue.Address)
         val connection = target.toURL().openConnection() as HttpsURLConnection
+        DohNetwork.applyTo(connection)
         connection.instanceFollowRedirects = false
         connection.useCaches = false
         connection.connectTimeout = 12_000

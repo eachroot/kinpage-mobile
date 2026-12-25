@@ -27,7 +27,12 @@ internal class PublishNotifier(private val context: Context) {
             return
         }
         ensureChannel()
-        val chinese = context.resources.configuration.locales[0]?.language == "zh"
+        val appLanguage = (context.applicationContext as? KinPageApp)?.prefs?.appLanguage ?: AppLanguage.System
+        val chinese = when (appLanguage) {
+            AppLanguage.Chinese -> true
+            AppLanguage.English -> false
+            AppLanguage.System -> context.resources.configuration.locales[0]?.language == "zh"
+        }
         val title = when {
             task.status == TaskStatus.completed && task.hosted -> if (chinese) "文章已发布并完成托管核验" else "Article published and hosted"
             task.status == TaskStatus.completed -> if (chinese) "文章发布完成" else "Article published"

@@ -70,7 +70,7 @@ internal enum class ReadingFilter { All, Unread, Starred }
 private const val draftCharsSql =
     "length(replace(replace(replace(replace(content, ' ', ''), char(9), ''), char(10), ''), char(13), ''))"
 
-internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage.db", null, 4) {
+internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage.db", null, 5) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -114,7 +114,7 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
                 PRIMARY KEY (identity, desktopId, taskId)
             )
         """.trimIndent())
-        onUpgrade(db, 1, 4)
+        onUpgrade(db, 1, 5)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -135,17 +135,27 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
             db.execSQL("ALTER TABLE drafts ADD COLUMN createdAt INTEGER")
             db.execSQL("UPDATE drafts SET createdAt = updatedAt WHERE createdAt IS NULL")
         }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE drafts ADD COLUMN preview TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE drafts ADD COLUMN charCount INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE drafts SET preview = substr(content, 1, 180), charCount = $draftCharsSql")
+            db.execSQL("ALTER TABLE entries ADD COLUMN preview TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE entries SET preview = substr(content, 1, 160)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS entries_unread_by_source ON entries(subscriptionId, sortAt DESC) WHERE readAt IS NULL")
+            db.execSQL("CREATE INDEX IF NOT EXISTS entries_starred_by_date ON entries(sortAt DESC) WHERE starred = 1")
+            db.execSQL("CREATE INDEX IF NOT EXISTS cached_tasks_by_updated ON cached_tasks(identity, desktopId, updatedAt DESC, taskId)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS cached_articles_by_updated ON cached_articles(identity, desktopId, updatedAt DESC, articleId)")
+        }
     }
 
     fun drafts(): List<Draft> = readableDatabase.queryRows("""
         SELECT id, title, '' AS content, NULL AS imageBase64, createdAt, updatedAt, siteId, siteName, publishedAt,
-               substr(content, 1, 180) AS preview, $draftCharsSql AS charCount,
-               (imageBase64 IS NOT NULL) AS hasPhoto FROM drafts ORDER BY updatedAt DESC, id
+               preview, charCount, (imageBase64 IS NOT NULL) AS hasPhoto
+        FROM drafts ORDER BY updatedAt DESC, id
     """.trimIndent(), read = Cursor::draft)
 
     fun draft(id: String): Draft? = readableDatabase.queryRows("""
-        SELECT *, substr(content, 1, 180) AS preview, $draftCharsSql AS charCount,
-               (imageBase64 IS NOT NULL) AS hasPhoto FROM drafts WHERE id = ?
+        SELECT *, (imageBase64 IS NOT NULL) AS hasPhoto FROM drafts WHERE id = ?
     """.trimIndent(), arrayOf(id), Cursor::draft).firstOrNull()
 
     fun createDraft(from: Draft? = null): Draft = createDraftWithText(
@@ -157,15 +167,19 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
     fun createDraftWithText(title: String, content: String, photo: String? = null): Draft {
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
+        val preview = content.take(180)
+        val charCount = writingChars(content)
         writableDatabase.insertOrThrow("drafts", null, values(
-            "id" to id, "title" to title, "content" to content, "imageBase64" to photo, "createdAt" to now, "updatedAt" to now,
+            "id" to id, "title" to title, "content" to content, "imageBase64" to photo,
+            "createdAt" to now, "updatedAt" to now, "preview" to preview, "charCount" to charCount,
         ))
-        return Draft(id, title, content, photo, now, null, null, false)
+        return Draft(id, title, content, photo, now, null, null, false, preview, charCount, photo != null, now)
     }
 
     fun editDraft(id: String, title: String, content: String) {
         val updated = writableDatabase.update("drafts", values(
             "title" to title, "content" to content, "updatedAt" to System.currentTimeMillis(),
+            "preview" to content.take(180), "charCount" to writingChars(content),
         ), "id = ? AND siteId IS NULL", arrayOf(id))
         if (updated != 1) throw KinPageError(Issue.Conflict)
     }
@@ -354,7 +368,13 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
                 id
             }
             feed.entries.forEachIndexed { index, entry ->
-                val fields = values("title" to entry.title, "content" to entry.body, "format" to entry.format, "url" to entry.url)
+                val fields = values(
+                    "title" to entry.title,
+                    "content" to entry.body,
+                    "preview" to entry.body.take(160),
+                    "format" to entry.format,
+                    "url" to entry.url,
+                )
                 if (entry.publishedAt != null) {
                     fields.put("publishedAt", entry.publishedAt)
                     fields.put("sortAt", entry.publishedAt)
@@ -388,7 +408,7 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(context, "kinpage
         }
         val selectedSource = if (source == null) "" else "AND e.subscriptionId = ?"
         return readableDatabase.queryRows("""
-            SELECT $entryFields, substr(e.content, 1, 160) AS body $entryJoin
+            SELECT $entryFields, e.preview AS body $entryJoin
             WHERE $selection $selectedSource ORDER BY e.sortAt DESC, e.entryId, e.subscriptionId
         """.trimIndent(), source?.let { arrayOf(it) }, Cursor::entry)
     }

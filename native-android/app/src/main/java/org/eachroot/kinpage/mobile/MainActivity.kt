@@ -140,6 +140,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        model.flushDraftSave()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -398,6 +403,7 @@ private fun KinPageWorkspace(
     fun back(from: VisiblePage = currentPage()) {
         val active = currentPage()
         if (stack.size <= 1 || from.key != active.key) return
+        if (active.entry.destination.page == Page.Editor) model.flushDraftSave()
         focus.clearFocus()
         stack = stack.dropLast(1)
         pageState.removeState(active.key)

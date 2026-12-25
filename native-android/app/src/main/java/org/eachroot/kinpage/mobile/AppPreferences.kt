@@ -38,6 +38,14 @@ internal class AppPreferences(context: Context) {
     var readerSerif by mutableStateOf(prefs.getBoolean("reader_serif", false))
         private set
 
+    var dohProvider by mutableStateOf(
+        DohProvider.entries.find { it.name == prefs.getString("doh_provider", null) } ?: DohProvider.Off,
+    )
+        private set
+
+    var dohCustomUrl by mutableStateOf(prefs.getString("doh_custom_url", "").orEmpty())
+        private set
+
     fun updateTheme(mode: ThemeMode) {
         themeMode = mode
         prefs.edit().putString("theme_mode", mode.name).apply()
@@ -56,6 +64,19 @@ internal class AppPreferences(context: Context) {
     fun updateReaderSerif(serif: Boolean) {
         readerSerif = serif
         prefs.edit().putBoolean("reader_serif", serif).apply()
+    }
+
+    fun updateDohProvider(provider: DohProvider) {
+        dohProvider = provider
+        prefs.edit().putString("doh_provider", provider.name).apply()
+        DohNetwork.configure(DohConfig(dohProvider, dohCustomUrl))
+    }
+
+    fun updateDohCustomUrl(url: String) {
+        val trimmed = url.trim()
+        dohCustomUrl = trimmed
+        prefs.edit().putString("doh_custom_url", trimmed).apply()
+        DohNetwork.configure(DohConfig(dohProvider, dohCustomUrl))
     }
 }
 

@@ -11,9 +11,15 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -35,6 +41,10 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
     private val edits = Mutex()
     private var refreshJob: Job? = null
     private var refreshAgain = false
+    private var draftSaveJob: Job? = null
+    private var pendingDraftSave: Triple<String, String, String>? = null
+    private var lastArticlesSyncAt = 0L
+    private var lastArticlesSyncKey: String? = null
     private var noticedTask: Pair<RemoteSelection, PublishTask>? by mutableStateOf(null)
     private var openedTask: RemoteSelection? = null
     private var editSequence = 0L
@@ -113,15 +123,14 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    val taskRows: List<TaskRow>
-        get() {
-            val identity = activeDevice?.identity
-            val local = localPublications.map { TaskRow(it.identity, it, it.task) }
-            val remote = if (identity == null) emptyList() else desktopTasks.filter { task ->
-                localPublications.none { it.matches(identity, task) }
-            }.map { TaskRow(identity, null, it) }
-            return (local + remote).sortedByDescending { it.updatedAt }
-        }
+    val taskRows: List<TaskRow> by derivedStateOf {
+        val identity = activeDevice?.identity
+        val local = localPublications.map { TaskRow(it.identity, it, it.task) }
+        val remote = if (identity == null) emptyList() else desktopTasks.filter { task ->
+            localPublications.none { it.matches(identity, task) }
+        }.map { TaskRow(identity, null, it) }
+        (local + remote).sortedByDescending { it.updatedAt }
+    }
 
     init {
         viewModelScope.launch {
@@ -178,6 +187,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
     }
 
     fun openDraft(id: String) = edit {
+        flushPendingDraftLocked()
         if (draft?.id != id) {
             draftSaveFailed = false
             draft = withContext(Dispatchers.IO) { app.store.draft(id) }
@@ -189,25 +199,80 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         if (confirming) return
         val nextTitle = title ?: current.title
         val nextBody = content ?: current.content
+        val now = System.currentTimeMillis()
         val updated = current.copy(
-            title = nextTitle, content = nextBody, preview = nextBody.take(180), updatedAt = System.currentTimeMillis(),
+            title = nextTitle,
+            content = nextBody,
+            preview = nextBody.take(180),
+            updatedAt = now,
             charCount = writingChars(nextBody),
         )
         draft = updated
-        drafts = drafts.map { if (it.id == id) updated else it }.sortedByDescending { it.updatedAt }
+        val currentList = drafts
+        drafts = if (currentList.firstOrNull()?.id == id) {
+            listOf(updated) + currentList.drop(1)
+        } else {
+            listOf(updated) + currentList.filterNot { it.id == id }
+        }
         val sequence = ++editSequence
+        pendingDraftSave = Triple(id, nextTitle, nextBody)
         savingDraft = true
-        edit {
-            try {
-                withContext(Dispatchers.IO) { app.store.editDraft(id, nextTitle, nextBody) }
-                if (sequence == editSequence) draftSaveFailed = false
-            } catch (error: Exception) {
-                if (sequence == editSequence) draftSaveFailed = true
-                throw error
-            } finally {
-                if (sequence == editSequence) savingDraft = false
+        draftSaveJob?.cancel()
+        draftSaveJob = viewModelScope.launch {
+            delay(350L)
+            persistDraftSave(sequence)
+        }
+    }
+
+    fun flushDraftSave() {
+        if (pendingDraftSave == null) return
+        val sequence = editSequence
+        draftSaveJob?.cancel()
+        draftSaveJob = null
+        viewModelScope.launch {
+            persistDraftSave(sequence)
+        }
+    }
+
+    private suspend fun persistDraftSave(sequence: Long) {
+        try {
+            edits.withLock {
+                flushPendingDraftLocked(expectedSequence = sequence)
+            }
+        } catch (error: Exception) {
+            show(error)
+        }
+    }
+
+    private suspend fun flushPendingDraftLocked(expectedSequence: Long? = null) {
+        val pending = pendingDraftSave ?: return
+        pendingDraftSave = null
+        val (id, title, body) = pending
+        try {
+            withContext(Dispatchers.IO) { app.store.editDraft(id, title, body) }
+            if (expectedSequence == null || expectedSequence == editSequence) {
+                draftSaveFailed = false
+            }
+        } catch (error: Exception) {
+            if (expectedSequence == null || expectedSequence == editSequence) {
+                draftSaveFailed = true
+            }
+            throw error
+        } finally {
+            if (expectedSequence == null || expectedSequence == editSequence) {
+                savingDraft = false
             }
         }
+    }
+
+    override fun onCleared() {
+        val pending = pendingDraftSave
+        pendingDraftSave = null
+        draftSaveJob?.cancel()
+        if (pending != null) {
+            runCatching { app.store.editDraft(pending.first, pending.second, pending.third) }
+        }
+        super.onCleared()
     }
 
     fun pickPhoto(id: String, uri: Uri?) {
@@ -215,6 +280,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         loadingPhoto = true
         edit {
             try {
+                flushPendingDraftLocked()
                 val photo = withContext(Dispatchers.IO) {
                     uri?.let { importPhoto(app.contentResolver, it) }.also { app.store.attachPhoto(id, it) }
                 }
@@ -226,6 +292,11 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
     }
 
     fun deleteDraft(id: String, deleted: () -> Unit) = edit {
+        if (pendingDraftSave?.first == id) {
+            pendingDraftSave = null
+            draftSaveJob?.cancel()
+            savingDraft = false
+        }
         withContext(Dispatchers.IO) { app.store.deleteDraft(id) }
         if (draft?.id == id) draft = null
         loadWriting()
@@ -243,13 +314,14 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         confirming = true
         edit {
             try {
+                flushPendingDraftLocked()
                 withContext(Dispatchers.IO) {
                     app.store.confirm(draftId, device, space, target)
                     app.schedule(draftId)
                 }
                 loadWriting(draftId)
                 done()
-                refresh()
+                refresh(forceArticles = true)
             } finally {
                 confirming = false
             }
@@ -369,7 +441,7 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         refresh()
     }
 
-    fun refresh() {
+    fun refresh(forceArticles: Boolean = false) {
         localDay = LocalDate.now()
         if (!ready || !phoneConnected) return
         if (refreshJob?.isActive == true) {
@@ -388,11 +460,13 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
                 if (workspace?.desktopId != loaded.desktopId) {
                     desktopArticles = emptyList()
                     desktopTasks = emptyList()
+                    lastArticlesSyncKey = null
+                    lastArticlesSyncAt = 0L
                 }
                 workspace = loaded
                 presence = Presence.Online
                 connectionIssue = null
-                refreshPublications(chosen, loaded, open)
+                refreshPublications(chosen, loaded, open, forceArticles)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 if (activeDevice === chosen && phoneConnected) {
@@ -411,10 +485,18 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    private suspend fun refreshPublications(chosen: DesktopConnection, workspace: Workspace, open: RemoteSelection?) {
+    private suspend fun refreshPublications(
+        chosen: DesktopConnection,
+        workspace: Workspace,
+        open: RemoteSelection?,
+        forceArticles: Boolean = false,
+    ) {
+        val previousArticles = desktopArticles
+        val syncKey = "${chosen.identity}/${workspace.desktopId}"
+        val now = System.currentTimeMillis()
         val cached = withContext(Dispatchers.IO) {
             val local = app.store.publications().filter { it.identity == chosen.identity && it.desktopId == workspace.desktopId }
-            if (activeDevice !== chosen) return@withContext emptyList<PublishTask>() to emptyList<DesktopArticle>()
+            if (activeDevice !== chosen) return@withContext emptyList<PublishTask>() to previousArticles
             local.filter { it.task == null && it.blocked == null }.take(2).forEach {
                 app.schedule(it.draftId)
                 try {
@@ -426,22 +508,38 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
             val tasks = app.desktop.tasks(chosen, workspace.desktopId)
             app.store.cacheTasks(chosen.identity, workspace.desktopId, tasks)
             val indexed = tasks.associateBy(PublishTask::id)
+            var newlyCompleted = false
             local.forEach { item ->
                 item.task?.let { indexed[it.id] }?.let { latest ->
                     val prevFinished = item.task.status.finished
                     app.store.rememberPublication(item, latest)
-                    if (!prevFinished && latest.status.finished) app.notifier.notifyTask(latest)
+                    if (!prevFinished && latest.status.finished) {
+                        app.notifier.notifyTask(latest)
+                        if (latest.status == TaskStatus.completed) newlyCompleted = true
+                    }
                 }
             }
-            val syncedArticles = if (workspace.supportsArticles) {
-                runCatching {
+            val shouldSyncArticles = workspace.supportsArticles && (
+                forceArticles ||
+                    newlyCompleted ||
+                    lastArticlesSyncKey != syncKey ||
+                    now - lastArticlesSyncAt >= 120_000L
+                )
+            val syncedArticles = when {
+                !workspace.supportsArticles -> emptyList()
+                shouldSyncArticles -> runCatching {
                     val fresh = app.desktop.articles(chosen, workspace.desktopId)
-                    app.store.replaceDesktopArticles(chosen.identity, workspace.desktopId, fresh)
+                    if (fresh != previousArticles) {
+                        app.store.replaceDesktopArticles(chosen.identity, workspace.desktopId, fresh)
+                    }
+                    lastArticlesSyncKey = syncKey
+                    lastArticlesSyncAt = System.currentTimeMillis()
                     fresh
                 }.getOrElse {
                     app.store.desktopArticles(chosen.identity, workspace.desktopId)
                 }
-            } else emptyList()
+                else -> previousArticles
+            }
             app.store.tasks(chosen.identity, workspace.desktopId) to syncedArticles
         }
         if (activeDevice !== chosen) return
@@ -482,19 +580,24 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
     }
 
     fun refreshFeeds() = feedAction {
-        var skipped: KinPageError? = null
         val selected = sources.filter { readingSource == null || it.id == readingSource }
-        withContext(Dispatchers.IO) {
-            for (source in selected) {
-                try {
-                    app.store.saveFeed(app.feeds.load(source.url, discover = false), source.id)
-                } catch (error: KinPageError) {
-                    skipped = error
+        val semaphore = Semaphore(4)
+        val errors = coroutineScope {
+            selected.map { source ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        try {
+                            app.store.saveFeed(app.feeds.load(source.url, discover = false), source.id)
+                            null
+                        } catch (error: KinPageError) {
+                            error
+                        }
+                    }
                 }
-            }
+            }.awaitAll()
         }
         loadReading()
-        if (skipped != null) throw skipped!!
+        errors.filterNotNull().lastOrNull()?.let { throw it }
     }
 
     fun removeFeed(id: String) = readAction {
@@ -533,18 +636,23 @@ internal class WorkspaceModel(application: Application) : AndroidViewModel(appli
 
     fun importOpml(xml: String, done: (Int, Int) -> Unit) = feedAction {
         val urls = parseOpmlFeedUrls(xml)
-        var imported = 0
-        var failed = 0
-        withContext(Dispatchers.IO) {
-            for (url in urls) {
-                try {
-                    app.store.saveFeed(app.feeds.load(url, discover = false), null)
-                    imported++
-                } catch (_: Exception) {
-                    failed++
+        val semaphore = Semaphore(4)
+        val results = coroutineScope {
+            urls.map { url ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        try {
+                            app.store.saveFeed(app.feeds.load(url, discover = false), null)
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
                 }
-            }
+            }.awaitAll()
         }
+        val imported = results.count { it }
+        val failed = results.size - imported
         loadReading()
         done(imported, failed)
     }
