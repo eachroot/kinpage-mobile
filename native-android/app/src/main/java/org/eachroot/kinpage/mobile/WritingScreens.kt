@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -54,6 +55,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -103,6 +105,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,6 +137,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -158,6 +162,7 @@ internal fun WritingHome(
     settings: () -> Unit,
     sheetOpen: Boolean,
     onSheetChange: (Boolean) -> Unit,
+    onDockHiddenChange: (Boolean) -> Unit = {},
 ) {
     val wording = language()
     val context = LocalContext.current
@@ -225,7 +230,8 @@ internal fun WritingHome(
     }
 
     val dark = isKinPageDark()
-    val chipBg = if (dark) Color(0xff2c2c2e) else Color(0xffe5e5ea).copy(alpha = 0.72f)
+    val paperBg = if (dark) Color(0xff000000) else Color(0xffffffff)
+    val hairline = colors.outlineVariant
     val todayKicker = remember(wording.chinese, model.workspace?.daily) {
         val base = formatMastheadDate(wording)
         val daily = model.workspace?.daily
@@ -244,101 +250,6 @@ internal fun WritingHome(
         else -> colors.outline
     }
 
-    // Editorial Masthead (visually unified with ReadingHome)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                todayKicker,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.1.sp,
-                color = colors.primary,
-            )
-            Text(
-                wording("写作台", "Writing"),
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 28.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                ),
-                color = colors.onSurface,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // Compact live desktop status pill
-            Surface(
-                modifier = Modifier
-                    .height(36.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = desktops),
-                shape = CircleShape,
-                color = chipBg,
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(7.dp).background(desktopDotColor, CircleShape))
-                    Text(
-                        model.activeDevice?.name ?: wording("连接桌面", "Connect"),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 92.dp),
-                    )
-                }
-            }
-            Surface(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button) {
-                        showSearch = !showSearch
-                        if (!showSearch) searchQuery = ""
-                    },
-                shape = CircleShape,
-                color = if (showSearch) colors.primaryContainer else chipBg,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (showSearch) Icons.Default.Close else Icons.Outlined.Search,
-                        wording("搜索", "Search"),
-                        Modifier.size(18.dp),
-                        tint = if (showSearch) colors.primary else colors.onSurface,
-                    )
-                }
-            }
-            Surface(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = settings),
-                shape = CircleShape,
-                color = chipBg,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Outlined.Settings,
-                        wording("设置", "Settings"),
-                        Modifier.size(18.dp),
-                        tint = colors.onSurface,
-                    )
-                }
-            }
-        }
-    }
-
     val listState = rememberLazyListState()
     val collapseFraction by remember {
         derivedStateOf {
@@ -347,61 +258,159 @@ internal fun WritingHome(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // Auto-hide bottom dock while scrolling down, reveal on scroll up or near top
+    LaunchedEffect(listState) {
+        var prevIdx = 0
+        var prevOff = 0
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                if (idx == 0 && off < 60) {
+                    onDockHiddenChange(false)
+                } else {
+                    val scrollingDown = idx > prevIdx || (idx == prevIdx && off > prevOff + 18)
+                    val scrollingUp = idx < prevIdx || (idx == prevIdx && off < prevOff - 14)
+                    if (scrollingDown) onDockHiddenChange(true)
+                    else if (scrollingUp) onDockHiddenChange(false)
+                }
+                prevIdx = idx
+                prevOff = off
+            }
+    }
+
+    Box(Modifier.fillMaxSize().background(paperBg)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxSize(),
                 contentPadding = PaddingValues(bottom = if (sheetOpen) 340.dp else 108.dp),
             ) {
-                // #6 SWIPE THE HERO + #2 LINKED HEADLINE + #4 FILL THE GAP + Scroll Compression
+                // Full-bleed Magazine Cover Hero (Edge-to-Edge painting + floating masthead + integrated stats strip)
                 item(key = "hero") {
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        SwipeableHeroCard(
-                            page = heroPage,
-                            published = published,
-                            draftsCount = heroDisplayCount,
-                            stats = stats,
-                            workspace = model.workspace,
-                            collapseFraction = collapseFraction,
-                            edgeHint = edgeHint,
-                            onPageChange = { heroPage = it },
-                            onEdgeBounce = { atStart ->
-                                edgeHint = if (atStart) wording("已经是第一张", "Already at first")
-                                else wording("已经是最后一张", "Already at last")
-                            },
-                            onFillGap = { model.createDraft(opened = edit) },
-                            onOpenBadges = openCabinet,
-                        )
-                    }
-                }
-
-                // #1 OVERLAP STATS (overlaps hero bottom edge at rest, sticks to top on scroll)
-                stickyHeader(key = "overlap-stats") {
-                    val overlapOffset = (-18f * (1f - collapseFraction)).dp
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(colors.background.copy(alpha = 0.94f * collapseFraction))
-                            .padding(horizontal = 16.dp)
-                            .padding(top = (6f * collapseFraction).dp, bottom = 2.dp),
-                    ) {
-                        OverlapStatsBar(
-                            stats = stats,
-                            modifier = Modifier.offset(y = overlapOffset),
-                            onClick = openCabinet,
-                        )
-                    }
+                    SwipeableHeroCard(
+                        page = heroPage,
+                        published = published,
+                        draftsCount = heroDisplayCount,
+                        stats = stats,
+                        workspace = model.workspace,
+                        collapseFraction = collapseFraction,
+                        edgeHint = edgeHint,
+                        paperBg = paperBg,
+                        onPageChange = { heroPage = it },
+                        onEdgeBounce = { atStart ->
+                            edgeHint = if (atStart) wording("已经是第一张", "Already at first")
+                            else wording("已经是最后一张", "Already at last")
+                        },
+                        onFillGap = { model.createDraft(opened = edit) },
+                        onOpenBadges = openCabinet,
+                        masthead = {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        todayKicker,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.9.sp,
+                                        color = Color.White.copy(alpha = 0.88f),
+                                    )
+                                    Text(
+                                        wording("写作台", "Writing"),
+                                        style = MaterialTheme.typography.headlineLarge.copy(
+                                            fontFamily = FontFamily.Serif,
+                                            fontSize = 29.sp,
+                                            lineHeight = 33.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = (-0.5).sp,
+                                        ),
+                                        color = Color.White,
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .height(34.dp)
+                                            .clip(CircleShape)
+                                            .clickable(role = Role.Button, onClick = desktops),
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.30f),
+                                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = 10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(Modifier.size(7.dp).background(desktopDotColor, CircleShape))
+                                            Text(
+                                                model.activeDevice?.name ?: wording("连接桌面", "Connect"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 84.dp),
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .clickable(role = Role.Button) {
+                                                showSearch = !showSearch
+                                                if (!showSearch) searchQuery = ""
+                                            },
+                                        shape = CircleShape,
+                                        color = if (showSearch) colors.primary else Color.Black.copy(alpha = 0.30f),
+                                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                if (showSearch) Icons.Default.Close else Icons.Outlined.Search,
+                                                wording("搜索", "Search"),
+                                                Modifier.size(17.dp),
+                                                tint = Color.White,
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .clickable(role = Role.Button, onClick = settings),
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.30f),
+                                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Outlined.Settings,
+                                                wording("设置", "Settings"),
+                                                Modifier.size(17.dp),
+                                                tint = Color.White,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    )
                 }
 
                 item(key = "controls") {
                     val draftCount = drafts.size + visibleDesktopDrafts.size
                     val publishedCount = publishedItems.size
                     Column(
-                        Modifier.padding(horizontal = 18.dp).padding(bottom = 10.dp),
+                        Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // Unified editorial underline tabs (matches ReadingHome, eliminates segmented-box seam)
+                        // Unified editorial underline tabs + quiet stats shortcut
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -447,6 +456,7 @@ internal fun WritingHome(
                                 )
                             }
                         }
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
 
                         // Only show site filter chips when there are 2+ sites to filter between
                         if (published && publishedSites.size > 1) {
@@ -485,7 +495,7 @@ internal fun WritingHome(
                 val isListEmpty = if (published) publishedItems.isEmpty() else (drafts.isEmpty() && visibleDesktopDrafts.isEmpty())
                 if (isListEmpty) {
                     item(key = "empty") {
-                        Box(Modifier.padding(horizontal = 16.dp)) {
+                        Box(Modifier.padding(horizontal = 20.dp)) {
                             if (published) EmptyPanel(
                                 title = wording("还没有发布记录", "No published articles"),
                                 body = wording("从手机或已连接桌面发布的文章都会汇总在这里。", "Articles published from this phone or your paired desktop appear here."),
@@ -498,84 +508,72 @@ internal fun WritingHome(
                         }
                     }
                 } else if (published) {
+                    // Borderless Editorial Publication Stream: Lead Story (index 0) + crisp hairline rows
                     item(key = "published-list") {
-                        Column(
-                            Modifier.padding(horizontal = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            KinCard(contentPadding = PaddingValues(0.dp)) {
-                                publishedItems.forEachIndexed { index, item ->
-                                    val dateFlags = if (DateUtils.isToday(item.updatedAt)) DateUtils.FORMAT_SHOW_TIME
-                                        else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
-                                    val timeLabel = DateUtils.formatDateTime(context, item.updatedAt, dateFlags)
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable(role = Role.Button) {
-                                                when (item) {
-                                                    is PublishedFeedItem.PhoneDraft -> edit(item.draft.id)
-                                                    is PublishedFeedItem.DesktopArticleItem -> openArticle(item.article)
-                                                }
-                                            }
-                                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    item.title.ifBlank { wording("无标题文章", "Untitled article") },
-                                                    Modifier.weight(1f),
-                                                    style = MaterialTheme.typography.titleMedium.copy(
-                                                        fontFamily = FontFamily.Serif,
-                                                        fontSize = 17.sp,
-                                                        lineHeight = 23.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                    ),
-                                                    color = colors.onSurface,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    timeLabel,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colors.onSurfaceVariant,
-                                                )
-                                            }
-                                            if (item.preview.isNotBlank()) {
-                                                Text(
-                                                    item.preview.replace("\n", " ").trim(),
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    color = colors.onSurfaceVariant,
-                                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                                                )
-                                            }
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                if (item.siteName.isNotBlank()) {
-                                                    StatusMark(item.siteName, positive = true)
-                                                }
-                                                StatusMark(
-                                                    if (item is PublishedFeedItem.DesktopArticleItem) wording("桌面发布", "Desktop")
-                                                    else wording("手机发布", "Phone"),
-                                                )
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                            publishedItems.forEachIndexed { index, item ->
+                                val isLead = index == 0 && query.isEmpty()
+                                val dateFlags = if (DateUtils.isToday(item.updatedAt)) DateUtils.FORMAT_SHOW_TIME
+                                    else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+                                val timeLabel = DateUtils.formatDateTime(context, item.updatedAt, dateFlags)
+                                val metaLine = listOfNotNull(
+                                    item.siteName.takeIf { it.isNotBlank() },
+                                    timeLabel,
+                                ).joinToString(" · ")
+
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button) {
+                                            when (item) {
+                                                is PublishedFeedItem.PhoneDraft -> edit(item.draft.id)
+                                                is PublishedFeedItem.DesktopArticleItem -> openArticle(item.article)
                                             }
                                         }
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            null,
-                                            Modifier.size(18.dp),
-                                            tint = colors.outline,
+                                        .padding(vertical = if (isLead) 18.dp else 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(if (isLead) 7.dp else 5.dp),
+                                ) {
+                                    if (isLead) {
+                                        Text(
+                                            wording("最新发布 · ${item.siteName.ifBlank { "邻页" }}", "LATEST · ${item.siteName.ifBlank { "KINPAGE" }.uppercase()}"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.8.sp,
+                                            color = colors.primary,
                                         )
                                     }
-                                    if (index < publishedItems.lastIndex) KinDivider(insetStart = 16.dp)
+                                    Text(
+                                        item.title.ifBlank { wording("无标题文章", "Untitled article") },
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = FontFamily.Serif,
+                                            fontSize = if (isLead) 21.sp else 17.sp,
+                                            lineHeight = if (isLead) 28.sp else 23.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = colors.onSurface,
+                                        maxLines = if (isLead) 3 else 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (item.preview.isNotBlank()) {
+                                        Text(
+                                            item.preview.replace("\n", " ").trim(),
+                                            maxLines = if (isLead) 3 else 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = colors.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = if (isLead) 14.5.sp else 13.5.sp,
+                                                lineHeight = if (isLead) 21.sp else 19.sp,
+                                            ),
+                                        )
+                                    }
+                                    Text(
+                                        metaLine,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant.copy(alpha = 0.82f),
+                                    )
+                                }
+                                if (index < publishedItems.lastIndex) {
+                                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
                                 }
                             }
                         }
@@ -856,10 +854,12 @@ private fun SwipeableHeroCard(
     workspace: Workspace?,
     collapseFraction: Float,
     edgeHint: String?,
+    paperBg: Color,
     onPageChange: (Int) -> Unit,
     onEdgeBounce: (Boolean) -> Unit,
     onFillGap: () -> Unit,
     onOpenBadges: () -> Unit,
+    masthead: @Composable () -> Unit,
 ) {
     val wording = language()
     val dark = isKinPageDark()
@@ -877,14 +877,8 @@ private fun SwipeableHeroCard(
     Box(
         Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                val scale = 1f - collapseFraction * 0.045f
-                scaleX = scale
-                scaleY = scale
-                alpha = 1f - collapseFraction * 0.35f
-            }
+            .clipToBounds()
             .offset { IntOffset(dragX.value.roundToInt(), 0) }
-            .clip(RoundedCornerShape(22.dp))
             .pointerInput(page) {
                 var totalDrag = 0f
                 detectHorizontalDragGestures(
@@ -914,7 +908,7 @@ private fun SwipeableHeroCard(
                 )
             },
     ) {
-        // Illustrated vector scene backdrop (or synced Cloudflare R2 daily photo on Overview slide)
+        // Full-bleed edge-to-edge magazine cover backdrop
         val photo = if (page == 0) dailyBitmap else null
         if (photo != null) {
             Image(
@@ -935,9 +929,9 @@ private fun SwipeableHeroCard(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.28f),
-                                Color.Black.copy(alpha = 0.12f),
-                                Color.Black.copy(alpha = 0.66f),
+                                Color.Black.copy(alpha = 0.44f),
+                                Color.Black.copy(alpha = 0.14f),
+                                Color.Black.copy(alpha = 0.62f),
                             ),
                         ),
                     ),
@@ -951,12 +945,28 @@ private fun SwipeableHeroCard(
             )
         }
 
+        // Soft bottom melt into the pure white/black editorial paper canvas
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(58.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, paperBg.copy(alpha = 0.72f), paperBg),
+                    ),
+                ),
+        )
+
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 38.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            masthead()
+
             FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -971,20 +981,20 @@ private fun SwipeableHeroCard(
                     )
                     tabs.forEachIndexed { idx, label ->
                         val active = idx == page
-                        Box(
-                            Modifier
+                        Surface(
+                            modifier = Modifier
                                 .clip(CircleShape)
-                                .background(
-                                    if (active) Color.White.copy(alpha = if (photo != null) 0.12f else 0.26f)
-                                    else Color.Black.copy(alpha = 0.12f),
-                                )
-                                .clickable(role = Role.Tab, onClick = { onPageChange(idx) })
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .clickable(role = Role.Tab, onClick = { onPageChange(idx) }),
+                            shape = CircleShape,
+                            color = if (active) Color.Black.copy(alpha = 0.46f)
+                            else Color.Black.copy(alpha = 0.22f),
+                            border = if (active) BorderStroke(0.6.dp, Color.White.copy(alpha = 0.36f)) else null,
                         ) {
                             Text(
                                 label,
+                                Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (active) Color.White else Color.White.copy(alpha = 0.78f),
+                                color = if (active) Color.White else Color.White.copy(alpha = 0.84f),
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             )
                         }
@@ -1036,6 +1046,42 @@ private fun SwipeableHeroCard(
                     0 -> HeroOverviewSlide(published, draftsCount, stats, daily, onOpenBadges)
                     1 -> HeroCalendarSlide(stats, daily, onFillGap)
                     else -> HeroBadgesSlide(stats, onOpenBadges)
+                }
+            }
+
+            // Sleek integrated stats strip inside the magazine cover (replaces heavy white OverlapStatsBar)
+            Surface(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenBadges),
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.34f),
+                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        wording("${formatCompactNumber(stats.totalChars)} 字", "${formatCompactNumber(stats.totalChars)} chars"),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Text("·", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.55f))
+                    Text(
+                        wording("${stats.currentStreak}天连续", "${stats.currentStreak}d streak"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.90f),
+                    )
+                    Text("·", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.55f))
+                    Text(
+                        wording("${stats.unlockedCount}/${stats.badges.size} 徽章 ›", "${stats.unlockedCount}/${stats.badges.size} badges ›"),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xffffd166),
+                    )
                 }
             }
         }
@@ -1400,20 +1446,24 @@ internal fun TrophyCabinetScreen(
     val selectedAccent = badgeAccentColor(selectedBadge.id)
     val selectedTierStyle = badgeTierStyle(if (selectedBadge.unlocked) selectedBadge.tier else 0)
 
-    val cabinetBg = if (dark) Color(0xff0b0c10) else Color(0xfff2f2f7)
-    val vitrineBg = if (dark) Color(0xff14161c) else Color(0xff161922)
-    val shelfBg = if (dark) Color(0xff1c1c1e) else Color(0xffffffff)
-    val chipBg = if (dark) Color(0xff2c2c2e) else Color(0xffe5e5ea)
+    val cabinetBg = Color(0xff0b0c10)
+    val vitrineBg = Color(0xff14161c)
+    val shelfBg = Color(0xff161820)
+    val chipBg = Color.White.copy(alpha = 0.12f)
+    val shelfInk = Color(0xfff4f6f9)
+    val shelfMuted = Color(0xff9aa0ae)
+    val shelfBorder = Color.White.copy(alpha = 0.10f)
 
     Column(
         Modifier
             .fillMaxSize()
             .background(cabinetBg),
     ) {
-        // Floating Cabinet Top Bar
+        // Floating Cabinet Top Bar (full-bleed museum dark hall)
         Row(
             Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -1431,7 +1481,7 @@ internal fun TrophyCabinetScreen(
                         Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         wording("返回", "Back"),
                         Modifier.size(22.dp),
-                        tint = colors.onSurface,
+                        tint = shelfInk,
                     )
                 }
             }
@@ -1441,7 +1491,7 @@ internal fun TrophyCabinetScreen(
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
                 ),
-                color = colors.onSurface,
+                color = shelfInk,
             )
             Surface(
                 shape = CircleShape,
@@ -1452,7 +1502,7 @@ internal fun TrophyCabinetScreen(
                     Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
+                    color = shelfInk,
                 )
             }
         }
@@ -1643,12 +1693,12 @@ internal fun TrophyCabinetScreen(
                 }
             }
 
-            // Glass-Shelf Collectible Display Case (2x2 illuminated pedestals)
+            // Glass-Shelf Collectible Display Case (2x2 illuminated dark museum pedestals)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
                 color = shelfBg,
-                border = BorderStroke(0.5.dp, colors.outlineVariant),
+                border = BorderStroke(0.5.dp, shelfBorder),
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(16.dp),
@@ -1677,7 +1727,7 @@ internal fun TrophyCabinetScreen(
                                     wording(trophy.titleZh, trophy.titleEn),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = colors.onSurface,
+                                    color = shelfInk,
                                 )
                                 Text(
                                     wording(
@@ -1685,7 +1735,7 @@ internal fun TrophyCabinetScreen(
                                         "${stats.activeDaysCount}d · ${formatCompactNumber(stats.totalChars)} chars",
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant,
+                                    color = shelfMuted,
                                 )
                             }
                         }
@@ -1693,7 +1743,7 @@ internal fun TrophyCabinetScreen(
                             wording("总段位 ${trophy.totalTier}", "Rank ${trophy.totalTier}"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = colors.primary,
+                            color = Color(0xffffd166),
                         )
                     }
 
@@ -1715,10 +1765,10 @@ internal fun TrophyCabinetScreen(
                                                 flipTrigger = 0
                                             },
                                         shape = RoundedCornerShape(18.dp),
-                                        color = if (active) accent.copy(alpha = 0.11f) else colors.background,
+                                        color = if (active) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f),
                                         border = BorderStroke(
                                             if (active) 1.4.dp else 0.5.dp,
-                                            if (active) accent else colors.outlineVariant,
+                                            if (active) accent else shelfBorder,
                                         ),
                                     ) {
                                         Column(
@@ -1739,7 +1789,7 @@ internal fun TrophyCabinetScreen(
                                                 wording(badge.titleZh, badge.titleEn),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                                                color = if (active) accent else colors.onSurface,
+                                                color = if (active) Color.White else shelfInk.copy(alpha = 0.90f),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -1747,7 +1797,7 @@ internal fun TrophyCabinetScreen(
                                                 (if (badge.unlocked) "Lv.${badge.tier} · " else "") +
                                                     wording(badge.progressTextZh, badge.progressTextEn),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
+                                                color = shelfMuted,
                                             )
                                         }
                                     }
@@ -1758,14 +1808,14 @@ internal fun TrophyCabinetScreen(
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .height(3.dp)
+                                        .height(2.dp)
                                         .clip(CircleShape)
                                         .background(
                                             Brush.horizontalGradient(
                                                 listOf(
                                                     Color.Transparent,
-                                                    colors.outlineVariant,
-                                                    colors.outlineVariant,
+                                                    Color.White.copy(alpha = 0.16f),
+                                                    Color.White.copy(alpha = 0.16f),
                                                     Color.Transparent,
                                                 ),
                                             ),
@@ -2227,7 +2277,25 @@ internal fun ColumnScope.DraftScreen(
     var showFormatBar by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
+    var typingTick by remember(id) { mutableIntStateOf(0) }
+    var focusChromeDimmed by remember(id) { mutableStateOf(false) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    // Typewriter focus mode: softly dim top bar chrome while actively typing, restore on pause
+    LaunchedEffect(typingTick, preview, menu) {
+        if (typingTick > 0 && !preview && !menu) {
+            focusChromeDimmed = true
+            delay(2_200)
+            focusChromeDimmed = false
+        } else {
+            focusChromeDimmed = false
+        }
+    }
+    val chromeAlpha by animateFloatAsState(
+        targetValue = if (focusChromeDimmed) 0.28f else 1f,
+        animationSpec = tween(360),
+        label = "focus chrome alpha",
+    )
 
     // Crisp neutral KinPage palette (pure white light / true black dark)
     val canvasBg = if (dark) Color(0xff000000) else Color(0xffffffff)
@@ -2268,6 +2336,7 @@ internal fun ColumnScope.DraftScreen(
         Row(
             Modifier
                 .fillMaxWidth()
+                .graphicsLayer { alpha = chromeAlpha }
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -2440,7 +2509,10 @@ internal fun ColumnScope.DraftScreen(
                     value = titleInput.withDraftText(draft.title),
                     onChange = {
                         titleInput = it
-                        if (it.text != draft.title) model.changeDraft(id, title = it.text)
+                        if (it.text != draft.title) {
+                            typingTick++
+                            model.changeDraft(id, title = it.text)
+                        }
                     },
                     textColor = inkPrimary,
                     placeholderColor = inkMuted.copy(alpha = 0.48f),
@@ -2510,6 +2582,9 @@ internal fun ColumnScope.DraftScreen(
                 }
 
                 Spacer(Modifier.height(18.dp))
+                val liveMarkdown = remember(inkMuted, colors.primary, softCircleBg) {
+                    LiveMarkdownVisualTransformation(inkMuted, colors.primary, softCircleBg)
+                }
                 DraftField(
                     label = wording("正文（Markdown）", "Body Markdown"),
                     placeholder = wording("点此继续写作…", "Tap here to continue"),
@@ -2517,6 +2592,7 @@ internal fun ColumnScope.DraftScreen(
                     onChange = {
                         bodyInput = it
                         if (it.text != draft.content) {
+                            typingTick++
                             history.record(it.text)
                             historyTick++
                             model.changeDraft(id, content = it.text)
@@ -2525,6 +2601,7 @@ internal fun ColumnScope.DraftScreen(
                     textColor = inkBody,
                     placeholderColor = inkMuted.copy(alpha = 0.58f),
                     cursorColor = colors.primary,
+                    visualTransformation = liveMarkdown,
                     modifier = Modifier.focusRequester(bodyFocus),
                 )
                 Spacer(Modifier.height(16.dp))
@@ -2988,6 +3065,7 @@ private fun DraftField(
     placeholderColor: Color,
     cursorColor: Color,
     modifier: Modifier = Modifier,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     onNext: (() -> Unit)? = null,
 ) {
     val isTitle = onNext != null
@@ -3015,6 +3093,7 @@ private fun DraftField(
         minLines = if (isTitle) 1 else 12,
         maxLines = if (isTitle) 4 else Int.MAX_VALUE,
         cursorBrush = SolidColor(cursorColor),
+        visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(imeAction = if (isTitle) ImeAction.Next else ImeAction.Default),
         keyboardActions = if (onNext == null) KeyboardActions.Default else KeyboardActions(onNext = { onNext() }),
         decorationBox = { field ->

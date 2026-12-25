@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -111,9 +112,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             ProvideAppPreferences(prefs) {
                 val dark = isKinPageDark()
-                LaunchedEffect(dark) {
+                var forceLightStatusIcons by remember { mutableStateOf(false) }
+                val lightIcons = dark || forceLightStatusIcons
+                LaunchedEffect(lightIcons) {
                     enableEdgeToEdge(
-                        statusBarStyle = if (dark) {
+                        statusBarStyle = if (lightIcons) {
                             SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                         } else {
                             SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
@@ -127,6 +130,7 @@ class MainActivity : ComponentActivity() {
                         incomingShare = incomingShare,
                         consumedLink = { incomingLink = null },
                         consumedShare = { incomingShare = null },
+                        onForceLightStatusIcons = { forceLightStatusIcons = it },
                     )
                 }
             }
@@ -259,12 +263,15 @@ private fun WorkspaceDock(
                 }
             }
 
+            val dark = isKinPageDark()
             val composeInteraction = remember { MutableInteractionSource() }
+            val composeBg = if (dark) Color(0xffffffff) else Color(0xff111315)
+            val composeFg = if (dark) Color(0xff111315) else Color(0xffffffff)
             Surface(
                 modifier = Modifier
-                    .size(58.dp)
+                    .size(54.dp)
                     .pressScale(composeInteraction, pressedScale = 0.90f)
-                    .shadow(12.dp, CircleShape, clip = false)
+                    .shadow(8.dp, CircleShape, clip = false)
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = composeInteraction,
@@ -273,14 +280,14 @@ private fun WorkspaceDock(
                         onClick = onCompose,
                     ),
                 shape = CircleShape,
-                color = colors.primary,
-                contentColor = colors.onPrimary,
+                color = composeBg,
+                contentColor = composeFg,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Default.Add,
                         wording("新建草稿", "New draft"),
-                        Modifier.size(26.dp),
+                        Modifier.size(24.dp),
                     )
                 }
             }
@@ -355,6 +362,7 @@ private fun KinPageWorkspace(
     incomingShare: IncomingShare?,
     consumedLink: () -> Unit,
     consumedShare: () -> Unit,
+    onForceLightStatusIcons: (Boolean) -> Unit = {},
 ) {
     val wording = language()
     val messages = remember { SnackbarHostState() }
@@ -466,19 +474,44 @@ private fun KinPageWorkspace(
     }
     val hasUnread = model.entries.any { !it.read }
 
-    val showDock = destination.page == Page.Home && !sheetOpen
+    var dockAutoHidden by remember { mutableStateOf(false) }
+    var readerOverCover by remember { mutableStateOf(true) }
+    LaunchedEffect(tab, destination.page) {
+        dockAutoHidden = false
+        readerOverCover = true
+    }
+
+    val showDock = destination.page == Page.Home && !sheetOpen && !dockAutoHidden
     val dockEase = CubicBezierEasing(0.32f, 0.86f, 0.28f, 1f)
     val dark = isKinPageDark()
     val editorialPaper = if (dark) Color(0xff000000) else Color(0xffffffff)
+    val museumDark = Color(0xff0b0c10)
     val useEditorialPaper = destination.page == Page.Editor ||
         destination.page == Page.Entry ||
         destination.page == Page.DesktopArticle ||
-        (destination.page == Page.Home && tab == HomeTab.Reading)
+        (destination.page == Page.Home && (tab == HomeTab.Reading || tab == HomeTab.Writing))
     val scaffoldBg by animateColorAsState(
-        targetValue = if (useEditorialPaper) editorialPaper else MaterialTheme.colorScheme.background,
+        targetValue = when {
+            destination.page == Page.TrophyCabinet -> museumDark
+            useEditorialPaper -> editorialPaper
+            else -> MaterialTheme.colorScheme.background
+        },
         animationSpec = tween(220),
         label = "scaffold background",
     )
+
+    val useFullBleedTop = model.ready && (
+        (destination.page == Page.Home && tab == HomeTab.Writing) ||
+            destination.page == Page.Entry ||
+            destination.page == Page.DesktopArticle ||
+            destination.page == Page.TrophyCabinet
+        )
+    val forceLightIcons = useFullBleedTop && (
+        destination.page == Page.TrophyCabinet ||
+            (destination.page == Page.Home && tab == HomeTab.Writing) ||
+            readerOverCover
+        )
+    LaunchedEffect(forceLightIcons) { onForceLightStatusIcons(forceLightIcons) }
 
     Scaffold(
         containerColor = scaffoldBg,
@@ -500,7 +533,12 @@ private fun KinPageWorkspace(
         },
     ) { insets ->
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize().imePadding()) {
+            val contentPadding = if (useFullBleedTop) {
+                androidx.compose.foundation.layout.PaddingValues(
+                    bottom = insets.calculateBottomPadding(),
+                )
+            } else insets
+            Column(Modifier.padding(contentPadding).consumeWindowInsets(contentPadding).fillMaxSize().imePadding()) {
                 if (!model.ready) {
                     PageHeader(wording("写作台", "Writing desk"))
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -546,12 +584,14 @@ private fun KinPageWorkspace(
                                         settings = { open(Page.Settings) },
                                         sheetOpen = sheetOpen,
                                         onSheetChange = { sheetOpen = it },
+                                        onDockHiddenChange = { dockAutoHidden = it },
                                     )
                                     HomeTab.Reading -> ReadingHome(
                                         model = model,
                                         add = { open(Page.AddFeed) },
                                         subscriptions = { open(Page.Subscriptions) },
                                         settings = { open(Page.Settings) },
+                                        onDockHiddenChange = { dockAutoHidden = it },
                                     ) {
                                         go(Destination(Page.Entry, article = it), frame)
                                     }
@@ -582,7 +622,7 @@ private fun KinPageWorkspace(
                                     }, { open(Page.Publication, id) }, { open(Page.Editor, it) })
                                 }
                                 Page.DesktopArticle -> change.draftId?.let { id ->
-                                    DesktopArticleScreen(model, id, goBack)
+                                    DesktopArticleScreen(model, id, goBack, onOverCoverChange = { readerOverCover = it })
                                 }
                                 Page.TrophyCabinet -> TrophyCabinetScreen(
                                     model = model,
@@ -619,7 +659,13 @@ private fun KinPageWorkspace(
                                     open(Page.AddFeed)
                                 })
                                 Page.AddFeed -> AddFeedScreen(model, goBack, initialUrl = sharedFeedUrl)
-                                Page.Entry -> EntryScreen(model, change.article?.subscriptionId, change.article?.id, goBack)
+                                Page.Entry -> EntryScreen(
+                                    model,
+                                    change.article?.subscriptionId,
+                                    change.article?.id,
+                                    goBack,
+                                    onOverCoverChange = { readerOverCover = it },
+                                )
                             }
                         }
                     }
